@@ -303,12 +303,50 @@
     background: color-mix(in oklch, var(--kore-destructive) 14%, transparent);
 }
 
+.kore-calendar-preview {
+    z-index: 24;
+    scroll-margin: 7rem 1rem 1rem 8rem;
+}
+
+.kore-calendar-preview-time {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    max-width: 100%;
+    overflow: hidden;
+    padding: 0 0.25rem;
+    border-end-end-radius: var(--kore-radius-sm);
+    background: var(--kore-primary);
+    color: var(--kore-primary-fg);
+    font-size: 0.6875rem;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.kore-calendar-preview[data-invalid] .kore-calendar-preview-time {
+    background: var(--kore-destructive);
+    color: var(--kore-destructive-fg);
+}
+
+[data-kore-event][data-movable] {
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+[data-kore-event][data-held],
+[data-kore-event][aria-busy] {
+    opacity: 0.55;
+}
+
+/* Siempre menos de la mitad: el centro de un evento lo mueve, por corto que sea. */
 .kore-calendar-resize-y {
-    height: min(var(--kore-calendar-target-min), 50%);
+    height: min(var(--kore-calendar-target-min), 33%);
 }
 
 .kore-calendar-resize-x {
-    width: min(var(--kore-calendar-target-min), 50%);
+    width: min(var(--kore-calendar-target-min), 33%);
 }
 
 .kore-calendar-resize::before {
@@ -337,10 +375,34 @@
 
 @media (pointer: coarse) {
     .kore-calendar-resize-y {
-        height: min(var(--kore-calendar-target-coarse), 60%);
+        height: min(var(--kore-calendar-target-coarse), 40%);
     }
     .kore-calendar-resize-x {
-        width: min(var(--kore-calendar-target-coarse), 60%);
+        width: min(var(--kore-calendar-target-coarse), 40%);
+    }
+}
+
+/* El del principio es estrecho: casi todo el evento sirve para moverlo. */
+.kore-calendar-resize-start.kore-calendar-resize-y {
+    height: min(0.5rem, 25%);
+}
+
+.kore-calendar-resize-start.kore-calendar-resize-x {
+    width: min(0.5rem, 25%);
+}
+
+.kore-calendar-resize-start.kore-calendar-resize-y::before {
+    inset-block: 0 auto;
+}
+
+.kore-calendar-resize-start.kore-calendar-resize-x::before {
+    inset-inline: 0 auto;
+}
+
+/* Con el dedo no se acierta en algo tan fino: el principio se cambia moviéndolo. */
+@media (pointer: coarse) {
+    .kore-calendar-resize-start {
+        display: none;
     }
 }
 

@@ -3,6 +3,7 @@ import { inject, type InjectionKey, type Slot } from 'vue';
 import type { ResolvedSettings } from '../config';
 import type { CalendarItem, KoreCalendarEvent } from '../data/events';
 import type { CalendarFormatter } from '../format';
+import type { Preview } from '../interaction/lanes';
 import type { KoreCalendarMessages } from '../locale/es';
 
 export interface CalendarContext {
@@ -16,6 +17,21 @@ export interface CalendarContext {
     /** Alguien escucha `event-click`. */
     readonly isClickable: boolean;
     click(item: CalendarItem, native: Event): void;
+    /** Se puede cambiar o crear algo: las vistas dicen dónde se suelta cada cosa. */
+    readonly isInteractive: boolean;
+    readonly isCreatable: boolean;
+    /** A qué se ajusta lo que se arrastra, en segundos. */
+    readonly snap: number;
+    canMove(item: CalendarItem): boolean;
+    canResize(item: CalendarItem): boolean;
+    readonly preview: Preview | null;
+    /** Ahí no cabe. */
+    readonly isInvalid: boolean;
+    readonly heldKey: string | null;
+    isSaving(key: string): boolean;
+    /** Los textos de ayuda del teclado. */
+    readonly helpId: string;
+    readonly createHelpId: string;
     readonly eventSlot: Slot<KoreCalendarEventSlot> | undefined;
 }
 

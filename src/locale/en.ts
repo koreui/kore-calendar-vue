@@ -101,5 +101,8 @@ export const en: KoreCalendarMessages = {
     "color_chart_7": "Palette 7",
     "color_chart_8": "Palette 8",
     "truncated": "There are too many repetitions and some dates are missing.",
-    "loading": "Loading events"
+    "loading": "Loading events",
+    "fixed_rule": "The recurrence rule fixes those dates: change the rule instead",
+    "kbd_resources": "In resource views, the arrow keys also change the resource.",
+    "kbd_create": "Press Enter to create an event on this day."
 };

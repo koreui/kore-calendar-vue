@@ -99,7 +99,10 @@ export const es = {
     "color_chart_7": "Paleta 7",
     "color_chart_8": "Paleta 8",
     "truncated": "Hay demasiadas repeticiones y faltan algunas fechas.",
-    "loading": "Cargando eventos"
+    "loading": "Cargando eventos",
+    "fixed_rule": "La repetición fija esas fechas: cambia la regla",
+    "kbd_resources": "En las vistas por recurso, las flechas cambian también de recurso.",
+    "kbd_create": "Intro para crear un evento este día."
 };
 
 export type KoreCalendarMessages = Record<keyof typeof es, string>;

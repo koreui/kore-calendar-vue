@@ -1,5 +1,15 @@
+<script lang="ts">
+/** El hueco elegido: `2026-10-12 09:00`, o `2026-10-12` si son días enteros. */
+export interface KoreCalendarSelection {
+    start: string;
+    end: string;
+    allDay: boolean;
+    resourceId: string | number | null;
+}
+</script>
+
 <script setup lang="ts" generic="Meta = unknown">
-import { computed, getCurrentInstance, onMounted, provide, reactive, useSlots, watch, type Slot } from 'vue';
+import { computed, getCurrentInstance, nextTick, onMounted, provide, reactive, shallowRef, useId, useSlots, useTemplateRef, watch, type Slot } from 'vue';
 import { colorStyle } from '../color';
 import { CALENDAR_CONTEXT, type CalendarContext, type KoreCalendarEventSlot } from '../composables/calendar-context';
 import { useNow } from '../composables/now';
@@ -8,6 +18,10 @@ import { readEvents, type CalendarItem, type KoreCalendarEvent } from '../data/e
 import { eventOrder } from '../data/order';
 import { readResources, type KoreCalendarResource } from '../data/resources';
 import { createFormatter } from '../format';
+import { useCalendarChanges, type KoreCalendarChange, type KoreCalendarScope } from '../interaction/changes';
+import { useCalendarGestures } from '../interaction/gestures';
+import { canMove, canResize, checkPlacement, resolveRules, type Board, type KoreCalendarRules } from '../interaction/rules';
+import type { Preview } from '../interaction/lanes';
 import { layoutList } from '../layout/list';
 import { layoutMonth } from '../layout/month';
 import { layoutTimeGrid } from '../layout/time-grid';
@@ -17,6 +31,7 @@ import { parseHours, parseTime, type KoreBusinessHours } from '../time/hours';
 import { formatDate, MINUTE, parseMarker, startOfDay, type Marker } from '../time/marker';
 import { KORE_CALENDAR_VIEWS, viewRange, type KoreCalendarView } from '../time/view';
 import CalendarList from './CalendarList.vue';
+import CalendarScope from './CalendarScope.vue';
 import CalendarMonth from './CalendarMonth.vue';
 import CalendarTimeGrid from './CalendarTimeGrid.vue';
 import CalendarTimeline from './CalendarTimeline.vue';
@@ -36,10 +51,17 @@ const props = withDefaults(
         truncated?: boolean;
         loading?: boolean;
         toolbar?: boolean;
+        /** Qué se puede cambiar. De fábrica, nada. */
+        rules?: KoreCalendarRules;
+        /** Guarda un cambio. Si falla, el evento vuelve a donde estaba, con el mensaje del error. */
+        action?: (change: KoreCalendarChange<Meta>) => unknown;
+        /** Ofrece «Deshacer» al mover y al cambiar la duración. */
+        undoable?: boolean;
     }>(),
     {
         events: () => [],
         resources: () => [],
+        rules: () => ({}),
         toolbar: true,
         // Sin esto, un booleano que no se pone sería `false` y taparía el ajuste de la aplicación.
         weekNumbers: undefined,
@@ -60,6 +82,12 @@ const dateModel = defineModel<string>('date');
 const emit = defineEmits<{
     'event-click': [event: KoreCalendarEvent<Meta>, native: Event];
     /** Al montar y cada vez que se ven otros días: es lo que hay que pedir. `end` no entra. */
+    'update:events': [events: KoreCalendarEvent<Meta>[]];
+    /** Ya está guardado. */
+    change: [change: KoreCalendarChange<Meta>];
+    'action-error': [error: unknown, change: KoreCalendarChange<Meta>];
+    /** Se ha elegido un hueco, con `rules.creatable`. `end` no entra. */
+    select: [selection: KoreCalendarSelection];
     'range-change': [range: { view: KoreCalendarView; date: string; start: string; end: string }];
 }>();
 
@@ -82,18 +110,61 @@ const warn = (what: string, id: string | number, reason: string): void => {
     if (process.env.NODE_ENV !== 'production') console.warn(`[kore-calendar] ${what} «${id}»: ${reason}.`);
 };
 
-const items = computed(() => readEvents(
+const read = computed(() => readEvents(
     props.events as readonly KoreCalendarEvent[],
     { timedSeconds: settings.value.defaultMinutes * MINUTE, allDayDays: settings.value.defaultAllDayDays },
     (event, reason) => warn('Evento', event.id, reason),
 ));
-const byKey = computed(() => new Map(items.value.map((item) => [item.key, item])));
-const backgrounds = computed(() => items.value.filter(({ display }) => display === 'background'));
 const nodes = computed(() => readResources(props.resources, settings.value.locale, (resource, reason) => warn('Recurso', resource.id, reason)));
 const resourceColors = computed(() => new Map(nodes.value.map(({ id, resource }) => [id, resource.color])));
 
 const now = useNow(() => props);
 const hours = computed(() => parseHours(props.businessHours));
+
+const text: CalendarContext['text'] = (key, values = {}) => replaceText(resolved.value.messages[key], values);
+
+const rules = computed(() => resolveRules(props.rules, {
+    slotMinutes: settings.value.slotMinutes,
+    slotMin: parseTime(settings.value.slotMinTime),
+    timedSeconds: settings.value.defaultMinutes * MINUTE,
+    allDayDays: settings.value.defaultAllDayDays,
+}));
+const byResourceId = computed(() => new Map(nodes.value.map((node) => [node.id, node])));
+const board = computed<Board>(() => ({ items: read.value, rules: rules.value, hours: hours.value, resources: byResourceId.value }));
+
+const announcement = shallowRef('');
+function announce(message: string): void {
+    // Vaciarlo antes: el mismo texto dos veces no se volvería a leer.
+    announcement.value = '';
+    void nextTick(() => (announcement.value = message));
+}
+const asking = shallowRef<{ title: string; question: string; choose: (scope: KoreCalendarScope | null) => void } | null>(null);
+const root = useTemplateRef<HTMLElement>('root');
+const id = useId();
+const { items, commit, isSaving, reasonOf, refuse, describe, write } = useCalendarChanges({
+    base: read,
+    board,
+    context: reactive({ text, formatter }),
+    resourceId: (own) => byResourceId.value.get(own)?.resource.id ?? own,
+    action: () => props.action as ((change: KoreCalendarChange) => unknown) | undefined,
+    isUndoable: () => props.undoable,
+    askScope: ({ event }, type) => new Promise((resolve) => {
+        asking.value = {
+            title: text(`scope_${type}`),
+            question: text('scope_question', { title: event.title }),
+            choose(scope) {
+                asking.value = null;
+                resolve(scope);
+            },
+        };
+    }),
+    announce,
+    onEvents: (replace) => emit('update:events', replace(props.events as readonly KoreCalendarEvent[]) as KoreCalendarEvent<Meta>[]),
+    onChange: (change) => emit('change', change as KoreCalendarChange<Meta>),
+    onError: (error, change) => emit('action-error', error, change as KoreCalendarChange<Meta>),
+});
+const byKey = computed(() => new Map(items.value.map((item) => [item.key, item])));
+const backgrounds = computed(() => items.value.filter(({ display }) => display === 'background'));
 const compare = computed(() => eventOrder(settings.value.eventOrder, settings.value.locale));
 
 const views = computed(() => {
@@ -159,8 +230,6 @@ const previous = (): void => setDate(range.value.previous);
 const next = (): void => setDate(range.value.next);
 const today = (): void => setDate(now.value);
 
-const text: CalendarContext['text'] = (key, values = {}) => replaceText(resolved.value.messages[key], values);
-
 const CONFLICT_TITLES = 3;
 function conflictLabel(item: CalendarItem): string | null {
     if (!settings.value.highlightConflicts) return null;
@@ -170,6 +239,35 @@ function conflictLabel(item: CalendarItem): string | null {
     const more = titles.length - CONFLICT_TITLES;
     return text('conflict', { with: more > 0 ? text('conflict_more', { titles: named, count: more }) : named });
 }
+
+const gestures = useCalendarGestures({
+    root,
+    board: () => board.value,
+    find: (key) => byKey.value.get(key),
+    isSaving,
+    hiddenDays: () => settings.value.hiddenDays,
+    timedSeconds: () => rules.value.timedSeconds,
+    rows: () => (layout.value.kind === 'timeline' ? layout.value.rows.flatMap((row) => (row.type === 'group' ? [] : [row.resource?.id ?? null])) : []),
+    columns: () => (layout.value.kind === 'time-grid' ? layout.value.columns.map(({ date: day, resource }) => ({ date: day, resource: resource?.id ?? null })) : []),
+    commit,
+    select({ start, end, allDay, resource }: Preview) {
+        const to = { start, end, allDay, resourceIds: resource === null ? [] : [resource] };
+        const rejected = checkPlacement(to, null, board.value);
+        if (rejected) return refuse('create_rejected', rejected);
+        emit('select', { start: write(start, allDay), end: write(end, allDay), allDay, resourceId: resource === null ? null : byResourceId.value.get(resource)?.resource.id ?? resource });
+    },
+    say(item, state, to, decision) {
+        const placement = { ...to, resourceIds: [] };
+        const where = to.resource === null ? '' : `, ${byResourceId.value.get(to.resource)?.resource.title ?? to.resource}`;
+        if (state === 'cancelled') return announce(text('kbd_cancelled'));
+        const what = describe(state === 'resizing' ? 'resize' : 'move', item, placement) + where;
+        const more = state === 'grabbed' ? text('kbd_grabbed') : decision && 'rejected' in decision ? reasonOf(decision.rejected) : '';
+        announce(state === 'grabbed' ? `${item.event.title}. ${more}` : `${what}. ${more}`.trim());
+    },
+});
+const isInteractive = computed(() => view.value !== 'list' && (rules.value.editable || rules.value.creatable || read.value.some(({ event }) => event.canMove || event.canResize)));
+// En otra vista o en otras fechas, lo que se arrastraba ya no está debajo.
+watch(range, () => gestures.cancel());
 
 provide(CALENDAR_CONTEXT, reactive({
     settings,
@@ -181,6 +279,17 @@ provide(CALENDAR_CONTEXT, reactive({
         return Boolean(instance?.vnode.props?.onEventClick);
     },
     click: (item: CalendarItem, native: Event) => emit('event-click', item.event as KoreCalendarEvent<Meta>, native),
+    isInteractive,
+    isCreatable: computed(() => isInteractive.value && rules.value.creatable),
+    snap: computed(() => rules.value.snap),
+    canMove: (item: CalendarItem) => isInteractive.value && canMove(item, rules.value),
+    canResize: (item: CalendarItem) => isInteractive.value && canResize(item, rules.value),
+    preview: gestures.preview,
+    isInvalid: gestures.isInvalid,
+    heldKey: gestures.heldKey,
+    isSaving,
+    helpId: `${id}-mover`,
+    createHelpId: `${id}-crear`,
     eventSlot: computed(() => slots.event as Slot<KoreCalendarEventSlot> | undefined),
 }) as unknown as CalendarContext);
 
@@ -208,11 +317,18 @@ function onKeydown(event: KeyboardEvent): void {
     act();
 }
 
+const listeners = {
+    pointerdown: gestures.onPointerdown,
+    clickCapture: gestures.onClickCapture,
+    keydownCapture: gestures.onKeydown,
+    focusout: gestures.onFocusout,
+};
+
 defineExpose({ previous, next, today });
 </script>
 
 <template>
-    <div class="kore-calendar w-full space-y-3" :aria-busy="loading || undefined" @keydown="onKeydown">
+    <div ref="root" class="kore-calendar w-full space-y-3" :aria-busy="loading || undefined" @keydown="onKeydown" v-on="isInteractive ? listeners : {}">
         <template v-if="toolbar">
             <slot name="toolbar" :title :view :views :previous :today :next :set-view>
                 <CalendarToolbar :title :view :views :loading @previous="previous" @today="today" @next="next" @view="setView">
@@ -229,5 +345,11 @@ defineExpose({ previous, next, today });
             <template v-if="$slots.resource" #resource="scope"><slot name="resource" v-bind="scope" /></template>
         </CalendarTimeline>
         <CalendarTimeGrid v-else :layout :title :slot-min="slotSpan.min" :slot-max="slotSpan.max" :backgrounds />
+        <template v-if="isInteractive">
+            <span :id="`${id}-mover`" hidden>{{ text('kbd_help') }}{{ nodes.length ? ` ${text('kbd_resources')}` : '' }}</span>
+            <span :id="`${id}-crear`" hidden>{{ text('kbd_create') }}</span>
+            <span class="sr-only" aria-live="assertive" aria-atomic="true">{{ announcement }}</span>
+            <CalendarScope v-if="asking" :title="asking.title" :question="asking.question" @choose="asking.choose" />
+        </template>
     </div>
 </template>

@@ -1,10 +1,16 @@
 {
     "es": {
         "truncated": "Hay demasiadas repeticiones y faltan algunas fechas.",
-        "loading": "Cargando eventos"
+        "loading": "Cargando eventos",
+        "fixed_rule": "La repetición fija esas fechas: cambia la regla",
+        "kbd_resources": "En las vistas por recurso, las flechas cambian también de recurso.",
+        "kbd_create": "Intro para crear un evento este día."
     },
     "en": {
         "truncated": "There are too many repetitions and some dates are missing.",
-        "loading": "Loading events"
+        "loading": "Loading events",
+        "fixed_rule": "The recurrence rule fixes those dates: change the rule instead",
+        "kbd_resources": "In resource views, the arrow keys also change the resource.",
+        "kbd_create": "Press Enter to create an event on this day."
     }
 }

@@ -6,11 +6,14 @@ import { useInitialScroll } from '../composables/initial-scroll';
 import { useRovingCells } from '../composables/roving-cells';
 import type { CalendarItem } from '../data/events';
 import { backgroundsIn } from '../layout/background';
+import { laneAttrs, type Lane } from '../interaction/lanes';
 import type { TimeGridColumn, TimeGridLayout } from '../layout/time-grid';
 import { parseTime } from '../time/hours';
-import { HOUR } from '../time/marker';
+import { DAY, HOUR } from '../time/marker';
+import { daysFrom } from '../time/range';
 import CalendarEvent from './CalendarEvent.vue';
 import CalendarMore from './CalendarMore.vue';
+import CalendarPreview from './CalendarPreview.vue';
 
 const props = defineProps<{ layout: TimeGridLayout; title: string; slotMin: number; slotMax: number; backgrounds: readonly CalendarItem[] }>();
 
@@ -20,6 +23,10 @@ const root = useTemplateRef('root');
 const body = useTemplateRef('body');
 
 const columns = computed(() => props.layout.columns);
+const lanes = computed(() => columns.value.map(({ date, resource }): { day: Lane; time: Lane } => ({
+    day: { kind: 'allday', ...daysFrom(date, 1), step: DAY, resource: resource?.id ?? null },
+    time: { kind: 'time', start: date + props.slotMin, end: date + props.slotMax, step: calendar.snap, resource: resource?.id ?? null },
+})));
 const template = computed(() => ({ gridTemplateColumns: `4rem repeat(${columns.value.length}, minmax(0, 1fr))` }));
 const hasResources = computed(() => columns.value.some(({ resource }) => resource));
 /** Con una sola fecha, teñir hoy pintaría la rejilla entera y no distinguiría nada. */
@@ -75,7 +82,7 @@ useInitialScroll(root, (el) => {
         @keydown="onKeydown"
         @focusin="onFocusin"
     >
-        <div class="sticky top-0 z-30 w-max min-w-full bg-kore-surface">
+        <div data-kore-head class="sticky top-0 z-30 w-max min-w-full bg-kore-surface">
             <div role="rowgroup" class="border-b border-kore-border">
                 <div v-if="hasResources" role="row" class="grid min-w-(--kc-min)" :style="template">
                     <div role="columnheader" aria-hidden="true" class="sticky start-0 z-[26] bg-kore-surface" />
@@ -99,6 +106,7 @@ useInitialScroll(root, (el) => {
                         :data-kore-calendar-cell="i"
                         :tabindex="i === active ? 0 : -1"
                         :aria-current="column.isToday ? 'date' : undefined"
+                        :aria-describedby="calendar.isCreatable ? calendar.createHelpId : undefined"
                         class="kore-calendar-hit truncate border-s border-kore-border px-2 py-1.5 text-center text-xs kore-calendar-focus"
                         :class="column.isToday ? 'font-semibold text-kore-primary-text' : 'text-kore-muted-fg'"
                     >
@@ -114,6 +122,8 @@ useInitialScroll(root, (el) => {
                         v-for="(column, i) in columns"
                         :key="i"
                         role="cell"
+                        v-bind="calendar.isInteractive ? laneAttrs(lanes[i]!.day) : {}"
+                        :data-kore-lane-cell="calendar.isCreatable ? i : undefined"
                         class="relative min-w-0 border-s border-kore-border py-0.5"
                         :class="column.isToday && 'kore-calendar-day-today'"
                     >
@@ -124,6 +134,7 @@ useInitialScroll(root, (el) => {
                                 </li>
                             </template>
                         </ul>
+                        <CalendarPreview v-if="calendar.isInteractive" :lane="lanes[i]!.day" />
                         <CalendarMore v-if="layout.allDay.cells[i]?.hidden.length" :date="column.date" :count="layout.allDay.cells[i]!.hidden.length" :items="layout.allDay.cells[i]!.all" />
                     </div>
                 </div>
@@ -131,12 +142,12 @@ useInitialScroll(root, (el) => {
         </div>
         <div ref="body" role="rowgroup">
             <div role="row" class="grid min-w-(--kc-min)" :style="template">
-                <div role="rowheader" aria-hidden="true" class="sticky start-0 z-[26] bg-kore-surface">
+                <div data-kore-gutter role="rowheader" aria-hidden="true" class="sticky start-0 z-[26] bg-kore-surface">
                     <div v-for="(slot, i) in layout.slots" :key="slot.time" class="h-(--kore-calendar-slot-height) pe-2 text-end text-[11px] leading-none tabular-nums text-kore-muted-fg">
                         <span v-if="slot.time % HOUR === 0" class="relative" :class="i > 0 ? '-top-1.5' : 'top-0.5'">{{ calendar.formatter.time(slot.time) }}</span>
                     </div>
                 </div>
-                <div v-for="(column, i) in columns" :key="i" role="cell" class="relative border-s border-kore-border" :class="column.isToday && 'kore-calendar-day-today'">
+                <div v-for="(column, i) in columns" :key="i" role="cell" v-bind="calendar.isInteractive ? laneAttrs(lanes[i]!.time) : {}" class="relative border-s border-kore-border" :class="column.isToday && 'kore-calendar-day-today'">
                     <div aria-hidden="true" class="kore-calendar-slots" />
                     <div v-for="closed in column.closed" :key="closed.top" aria-hidden="true" class="kore-calendar-non-business kore-calendar-non-business-v" :style="{ '--kc-top': closed.top, '--kc-height': closed.height }" />
                     <div
@@ -159,6 +170,7 @@ useInitialScroll(root, (el) => {
                             <CalendarMore :date="column.date" :count="more.items.length" :items="more.items" />
                         </li>
                     </ul>
+                    <CalendarPreview v-if="calendar.isInteractive" :lane="lanes[i]!.time" />
                     <div v-if="calendar.settings.nowIndicator && column.now !== null" class="kore-calendar-now" :style="{ '--kc-top': column.now }" aria-hidden="true" />
                 </div>
             </div>

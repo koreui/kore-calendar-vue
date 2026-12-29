@@ -1,6 +1,6 @@
 # KoreCalendar
 
-Un calendario con nueve vistas: mes, semana, día, agenda, dos por recurso (salas, personas) y tres cronogramas. De momento es de solo lectura.
+Un calendario con nueve vistas: mes, semana, día, agenda, dos por recurso (salas, personas) y tres cronogramas. De fábrica es de solo lectura; con `rules` los eventos se arrastran, se estiran y se crean.
 
 ```bash
 npm install @kore-ui/vue @kore-ui/calendar-vue
@@ -74,6 +74,7 @@ Si cambias `firstDay`, `hiddenDays`, `fixedWeeks` o `weekNumbers`, pon lo mismo 
 | `only` | Las props que se vuelven a pedir. Sin ellas, todas |
 | `viewParam`, `dateParam` | Cómo se llaman en la dirección. `view` y `date` |
 | `mobileView` | La vista con la que se abre en una pantalla estrecha, si la dirección no dice otra |
+| `action` | La ruta que guarda los cambios. Ver [Cambiar eventos](#cambiar-eventos) |
 | `visit` | Lo demás que admite `router.get` |
 
 ## Eventos
@@ -88,6 +89,9 @@ Si cambias `firstDay`, `hiddenDays`, `fixedWeeks` o `weekNumbers`, pon lo mismo 
 | `color` | Un token (`primary`, `success`, `chart-1` a `chart-8`…) o un color CSS. Sin él, el de su recurso |
 | `url` | Se pinta como enlace. Solo relativas, `http`, `https`, `mailto` y `tel` |
 | `display` | `background` tiñe su hueco y no ocupa sitio; `none` no se pinta; `block` y `list-item` fijan el aspecto en el mes |
+| `canMove`, `canResize` | Si se puede cambiar este, digan lo que digan las reglas |
+| `overlap` | `false`: no admite otro encima |
+| `groupId` | Los del mismo grupo se pueden solapar entre sí |
 | `conflictsWith` | Las claves de los que se le solapan. Lo pone Rust |
 | `meta` | Lo que quieras; llega al slot y a `event-click` |
 
@@ -99,12 +103,74 @@ Uno que no se entiende se salta, con un aviso en desarrollo.
 
 Con más de 100 filas (`virtualizeAfter`), el cronograma solo pinta las que se ven.
 
+## Cambiar eventos
+
+En el navegador basta con decir qué se puede y recoger los eventos nuevos:
+
+```vue
+<KoreCalendar v-model:events="eventos" :rules="{ editable: true, creatable: true }" @select="crear" />
+```
+
+| Regla | De fábrica | |
+|---|---|---|
+| `editable` | `false` | Mover y cambiar la duración |
+| `creatable` | `false` | Elegir un hueco: emite `select` |
+| `resourceEditable` | `true` | Pasar de un recurso a otro |
+| `snapMinutes` | `slotMinutes` | A qué se ajusta |
+| `keepDuration` | `false` | Conservar lo que duraba al pasar de día completo a con hora, y al revés |
+| `overlap`, `createOverlap` | `true` | Dejar que se solapen |
+| `withinHours`, `createWithinHours` | `false` | Solo dentro del horario |
+| `validFrom`, `validUntil` | — | Los límites |
+
+Para guardarlo en algún sitio, `action` recibe el cambio. El evento se ve ya en su destino, atenuado; si la promesa falla, vuelve, con el mensaje del error en un aviso. Varios seguidos se guardan de uno en uno.
+
+```ts
+const guardar = ({ event, start, end, resourceIds }: KoreCalendarChange) => api.patch(`/citas/${event.id}`, { start, end, resourceIds });
+```
+
+`undoable` ofrece «Deshacer», salvo en las series.
+
+### Con Rust
+
+`action` en `useCalendarVisit` manda el gesto por POST, con la vista y la fecha en la dirección. Las reglas llegan en la página: `Calendar::new(reloj).rules(Rules { editable: true, ..Rules::default() })`.
+
+```rust
+pub async fn store(Query(consulta): Query<Consulta>, request: laravel::Request) -> laravel::Result<Redirect> {
+    let Ok(gesto) = serde_json::from_value::<kore_calendar_core::Request>(request.json()?) else {
+        invalid!(evento => Rejection::Invalid.to_json());
+    };
+    // Los días que se ven y los de destino: solo eventos que este usuario pueda ver.
+    let dias = match gesto.range(rango.render) { /* … */ };
+    let reunidos = calendario.collect(eventos_entre(dias).await?, dias)?;
+
+    match calendario.apply(&reunidos.instances, &gesto) {
+        Ok(Outcome::Save(cambio)) => { /* guarda calendario.steps(&cambio, &familia)? en una transacción */ }
+        Ok(_) => {}
+        Err(rechazo) => invalid!(evento => rechazo.to_json()),
+    }
+    Ok(Redirect::back())
+}
+```
+
+El navegador adelanta la respuesta con las mismas reglas, pero **decide Rust**. Un rechazo con `to_json()` se traduce al idioma del calendario; cualquier otro mensaje de validación se enseña tal cual.
+
+Para deshacer, guarda `cambio.undo()` en la sesión y aplícalo con `Calendar::restore` cuando llegue `Request::Undo`. La demo tiene el controlador completo.
+
+En una fecha de una serie se pregunta antes si el cambio es para esa, para las siguientes o para todas.
+
+### Con ratón, dedo y teclado
+
+- **Ratón:** arrastrar mueve, los bordes estiran y arrastrar en un hueco lo elige. Escape cancela. Cerca del borde, la rejilla se desplaza.
+- **Dedo:** hay que mantener pulsado; deslizar desplaza la página.
+- **Teclado:** Espacio agarra el evento, las flechas lo mueven, Mayúsculas y flechas cambian el final, Intro guarda y Escape cancela. Intro sobre un día lo elige.
+
 ## Props
 
 | Prop | De fábrica | |
 |---|---|---|
 | `views` | las nueve | Las que se pueden elegir, en ese orden |
 | `mobileView` | — | Con cuál se abre en una pantalla estrecha |
+| `rules`, `action`, `undoable` | — | [Cambiar eventos](#cambiar-eventos) |
 | `now`, `timezone` | — | La hora al pintar la página y la zona del reloj. Los manda Rust |
 | `businessHours` | siempre abierto | `true`, `{ daysOfWeek, startTime, endTime }` o una lista. Oscurece lo cerrado |
 | `loading`, `truncated` | `false` | Está pidiendo; faltan fechas de una serie |
@@ -141,6 +207,8 @@ app.use(createKoreCalendar({ hiddenDays: [0], messages: { today: 'Ahora' } }));
 
 - `event-click` (evento, nativo): solo si lo escuchas se pueden pulsar los eventos, también con Intro y Espacio. Los que llevan `url` navegan.
 - `range-change` (`{ view, date, start, end }`).
+- `update:events`, `change` (ya guardado) y `action-error` (error, cambio).
+- `select` (`{ start, end, allDay, resourceId }`): se ha elegido un hueco.
 - Slot `event`: `{ event, time, look }`. `look` es `bar`, `dot`, `timed` o `list`.
 - Slot `resource`: `{ resource, depth }`, la cabecera de una fila del cronograma.
 - Slot `toolbar`: `{ title, view, views, previous, today, next, setView }`; `actions` añade botones a la de fábrica.

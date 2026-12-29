@@ -10,11 +10,13 @@ import { useRowWindow } from '../composables/row-window';
 import type { CalendarItem } from '../data/events';
 import type { KoreCalendarResource } from '../data/resources';
 import { backgroundsIn } from '../layout/background';
+import { laneAttrs, type Lane } from '../interaction/lanes';
 import type { TimelineLayout, TimelineRow } from '../layout/timeline';
 import { parseTime } from '../time/hours';
 import { DAY, startOfDay, type Marker } from '../time/marker';
 import type { DateRange } from '../time/range';
 import CalendarEvent from './CalendarEvent.vue';
+import CalendarPreview from './CalendarPreview.vue';
 
 const props = defineProps<{ layout: TimelineLayout; title: string; axis: DateRange; now: Marker; backgrounds: readonly CalendarItem[] }>();
 defineSlots<{ resource?(props: { resource: KoreCalendarResource; depth: number }): unknown }>();
@@ -26,6 +28,8 @@ const lane = useTemplateRef('lane');
 const corner = useTemplateRef('corner');
 
 const isByDay = computed(() => props.layout.slotSeconds >= DAY);
+/** En uno por días se mueve por días: media hora serían un par de píxeles. */
+const laneOf = (row: TimelineRow): Lane => ({ kind: 'timeline', ...props.axis, step: isByDay.value ? DAY : calendar.snap, resource: row.type === 'group' ? null : row.resource?.id ?? null });
 const template = computed(() => ({
     gridTemplateColumns: `var(--kc-resource-col) minmax(calc(${props.layout.slots.length} * var(--kore-calendar-timeline-slot-min)), 1fr)`,
 }));
@@ -81,9 +85,9 @@ const labelOf = ({ item }: { item: CalendarItem }): string => (item.allDay ? ite
             <div class="h-(--kore-calendar-timeline-group-height)" />
             <div class="h-(--kore-calendar-event-height)" />
         </div>
-        <div role="rowgroup" class="sticky top-0 z-30 w-max min-w-full bg-kore-surface">
+        <div data-kore-head role="rowgroup" class="sticky top-0 z-30 w-max min-w-full bg-kore-surface">
             <div role="row" class="grid border-b border-kore-border" :style="template">
-                <div ref="corner" role="columnheader" class="sticky start-0 z-10 truncate border-e border-kore-border bg-kore-surface px-3 py-2 text-xs font-medium text-kore-muted-fg">{{ text('resources') }}</div>
+                <div ref="corner" data-kore-gutter role="columnheader" class="sticky start-0 z-10 truncate border-e border-kore-border bg-kore-surface px-3 py-2 text-xs font-medium text-kore-muted-fg">{{ text('resources') }}</div>
                 <div ref="lane" class="grid" :style="{ gridTemplateColumns: `repeat(${layout.slots.length}, minmax(0, 1fr))` }">
                     <div
                         v-for="(slot, i) in layout.slots"
@@ -119,6 +123,7 @@ const labelOf = ({ item }: { item: CalendarItem }): string => (item.allDay ? ite
                 </div>
                 <div v-else role="row" :aria-rowindex="isActive ? index + 2 : undefined" class="kore-calendar-timeline-row grid border-b border-kore-border" :style="[template, { '--kc-levels': track!.levels }]">
                     <div
+                        data-kore-gutter
                         role="rowheader"
                         class="sticky start-0 z-[26] flex min-w-0 items-center overflow-hidden border-e border-kore-border bg-kore-surface pe-2 text-sm"
                         :style="{ paddingInlineStart: `${0.75 + (row.resource?.depth ?? 0)}rem` }"
@@ -129,7 +134,7 @@ const labelOf = ({ item }: { item: CalendarItem }): string => (item.allDay ? ite
                             <span class="min-w-0 truncate" :title="row.resource?.resource.title ?? title">{{ row.resource?.resource.title ?? title }}</span>
                         </template>
                     </div>
-                    <div role="cell" class="kore-calendar-timeline-lane relative">
+                    <div role="cell" v-bind="calendar.isInteractive ? laneAttrs(laneOf(row)) : {}" class="kore-calendar-timeline-lane relative">
                         <div v-for="closed in track!.closed" :key="closed.left" aria-hidden="true" class="kore-calendar-non-business kore-calendar-non-business-h" :style="{ '--kc-left': closed.left, '--kc-width': closed.width }" />
                         <div
                             v-for="band in backgroundsIn(backgrounds, axis, row.resource?.id)"
@@ -142,6 +147,7 @@ const labelOf = ({ item }: { item: CalendarItem }): string => (item.allDay ? ite
                                 <CalendarEvent :item="event.item" :is-start="event.isStart" :is-end="event.isEnd" class="h-full" :title="labelOf(event)" />
                             </li>
                         </ul>
+                        <CalendarPreview v-if="calendar.isInteractive" :lane="laneOf(row)" />
                         <div v-if="calendar.settings.nowIndicator && layout.now !== null" class="kore-calendar-now-vertical" :style="{ '--kc-left': layout.now }" aria-hidden="true" />
                     </div>
                 </div>

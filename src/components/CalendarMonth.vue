@@ -5,9 +5,12 @@ import { useRovingCells } from '../composables/roving-cells';
 import type { CalendarItem } from '../data/events';
 import { backgroundsIn } from '../layout/background';
 import type { MonthLayout } from '../layout/month';
+import { laneAttrs, type Lane } from '../interaction/lanes';
+import { DAY, type Marker } from '../time/marker';
 import { daysFrom } from '../time/range';
 import CalendarEvent from './CalendarEvent.vue';
 import CalendarMore from './CalendarMore.vue';
+import CalendarPreview from './CalendarPreview.vue';
 
 const props = defineProps<{ layout: MonthLayout; title: string; backgrounds: readonly CalendarItem[] }>();
 
@@ -16,6 +19,7 @@ const { text, colorOf } = calendar;
 const root = useTemplateRef('root');
 const hasNumbers = computed(() => props.layout.weeks[0]?.weekNumber != null);
 const template = computed(() => ({ gridTemplateColumns: `${hasNumbers.value ? '2.5rem ' : ''}repeat(${props.layout.columns}, minmax(0, 1fr))` }));
+const laneOf = (date: Marker): Lane => ({ kind: 'day', ...daysFrom(date, 1), step: DAY, resource: null });
 const cells = computed(() => props.layout.weeks.flatMap((week) => week.cells));
 const { active, onKeydown, onFocusin } = useRovingCells(root, () => ({
     total: cells.value.length,
@@ -52,6 +56,7 @@ const { active, onKeydown, onFocusin } = useRovingCells(root, () => ({
                     v-for="(cell, c) in week.cells"
                     :key="c"
                     role="cell"
+                    v-bind="calendar.isInteractive && !cell.isDisabled ? laneAttrs(laneOf(cell.date)) : {}"
                     :aria-current="cell.isToday ? 'date' : undefined"
                     class="relative flex min-w-0 flex-col gap-0.5 border-kore-border pb-1"
                     :class="[
@@ -68,6 +73,7 @@ const { active, onKeydown, onFocusin } = useRovingCells(root, () => ({
                     <div
                         :data-kore-calendar-cell="r * layout.columns + c"
                         :tabindex="r * layout.columns + c === active ? 0 : -1"
+                        :aria-describedby="calendar.isCreatable && !cell.isDisabled ? calendar.createHelpId : undefined"
                         class="kore-calendar-hit flex justify-end px-1.5 pt-1 text-xs kore-calendar-focus"
                     >
                         <span class="sr-only">{{ calendar.formatter.format(cell.date, 'dayLong') }}</span>
@@ -77,6 +83,7 @@ const { active, onKeydown, onFocusin } = useRovingCells(root, () => ({
                             :class="cell.isToday ? 'bg-kore-primary font-semibold text-kore-primary-fg' : cell.isOther && 'kore-calendar-other-number'"
                         >{{ calendar.formatter.format(cell.date, 'dayNumber') }}</span>
                     </div>
+                    <CalendarPreview v-if="calendar.isInteractive && !cell.isDisabled" :lane="laneOf(cell.date)" />
                     <template v-if="!cell.isDisabled">
                         <ul class="kore-calendar-month-events" :style="{ '--kc-rows': week.rowCount }">
                             <template v-for="slice in week.slices" :key="slice.key">

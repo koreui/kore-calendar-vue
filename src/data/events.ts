@@ -22,12 +22,16 @@ export interface KoreCalendarEvent<Meta = unknown> {
     color?: string | null;
     url?: string | null;
     display?: KoreEventDisplay;
+    /** Mandan sobre `rules.editable`. */
     canMove?: boolean;
     canResize?: boolean;
+    canEdit?: boolean;
     /** `false`: no admite nada encima. */
     overlap?: boolean;
     /** Es una fecha de una serie. */
     recurring?: boolean;
+    /** La serie de la que salió, si es una fecha modificada: no choca con sus hermanas. */
+    seriesId?: string | number | null;
     /** Las claves de los eventos con los que choca. */
     conflictsWith?: readonly string[];
     meta?: Meta;

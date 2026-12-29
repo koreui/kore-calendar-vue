@@ -4,6 +4,8 @@ import { router, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, reactive, shallowRef } from 'vue';
 import type { KoreCalendarEvent } from '../data/events';
 import type { KoreCalendarResource } from '../data/resources';
+import type { KoreCalendarChange } from '../interaction/changes';
+import type { KoreCalendarRules } from '../interaction/rules';
 import type { KoreBusinessHours } from '../time/hours';
 import type { KoreCalendarView } from '../time/view';
 
@@ -16,6 +18,7 @@ export interface KoreCalendarPage<Meta = unknown> {
     events: readonly KoreCalendarEvent<Meta>[];
     resources?: readonly KoreCalendarResource[];
     businessHours?: KoreBusinessHours;
+    rules?: KoreCalendarRules;
     truncated?: boolean;
 }
 
@@ -26,6 +29,8 @@ export interface KoreCalendarVisitOptions {
     only?: string[];
     viewParam?: string;
     dateParam?: string;
+    /** La ruta que guarda los cambios: recibe por POST lo que lee `Request`, con la vista y la fecha en la dirección. */
+    action?: string;
     /** La vista con la que se abre en una pantalla estrecha, si la dirección no dice otra. */
     mobileView?: KoreCalendarView;
     /** Lo demás que admite `router.get`. */
@@ -35,6 +40,7 @@ export interface KoreCalendarVisitOptions {
 export type KoreCalendarVisit<Meta = unknown> = KoreCalendarPage<Meta> & {
     loading: boolean;
     mobileView: KoreCalendarView | null;
+    action: ((change: KoreCalendarChange<Meta>) => Promise<void>) | undefined;
     'onUpdate:view': (view?: KoreCalendarView) => void;
     'onUpdate:date': (date?: string) => void;
 };
@@ -79,6 +85,21 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
         });
     }
 
+    /** Con la vista y la fecha, el servidor busca el evento entre los que se están viendo. */
+    function save({ request }: KoreCalendarChange<Meta>): Promise<void> {
+        const url = new URL(options.action!, location.href);
+        const { view, date } = shown.value;
+        url.searchParams.set(viewParam, view);
+        url.searchParams.set(dateParam, date.slice(0, 10));
+        return visitAsync((callbacks) => router.post(url.pathname + url.search, request, {
+            preserveState: true,
+            preserveScroll: true,
+            ...options.visit,
+            ...(options.only ? { only: options.only } : {}),
+            ...callbacks,
+        }));
+    }
+
     const hasView = new URLSearchParams(page.url.split('?')[1]).has(viewParam);
     const shown = computed(() => ({ ...source(), ...wanted.value }));
     const pick = <K extends keyof KoreCalendarPage<Meta>>(key: K) => computed(() => shown.value[key]);
@@ -90,7 +111,9 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
         events: pick('events'),
         resources: pick('resources'),
         businessHours: pick('businessHours'),
+        rules: pick('rules'),
         truncated: pick('truncated'),
+        action: options.action ? save : undefined,
         loading: computed(() => wanted.value !== null),
         mobileView: hasView ? null : options.mobileView ?? null,
         'onUpdate:view': (view?: KoreCalendarView) => view && go({ view }),
