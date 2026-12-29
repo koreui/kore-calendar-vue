@@ -3,7 +3,7 @@
 ## Sin publicar
 
 - La librería se publica en un archivo por módulo, como `@kore-ui/vue`: se carga solo lo que se usa. No cambia cómo se importa.
-- `KoreCalendar`: documento nuevo, con todas las props, y corregido el ejemplo de Rust de las series.
+- Documentación nueva, en seis documentos: primeros pasos, `KoreCalendar`, configuración, tema, accesibilidad e iCalendar. Los ejemplos de Rust guardan también las series y deshacen, y se corrige el de las repeticiones.
 
 ## 0.1.0 (2026-12-29)
 
