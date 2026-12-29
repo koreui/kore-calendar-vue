@@ -1,6 +1,8 @@
 # KoreCalendar
 
-Un calendario con nueve vistas: mes, semana, día, agenda, dos por recurso (salas, personas) y tres cronogramas. De fábrica es de solo lectura; con `rules` los eventos se arrastran, se estiran y se crean, y con `form` se editan en un formulario.
+Calendario con nueve vistas: mes, semana, día, agenda, dos por recurso (salas, personas, vehículos) y tres cronogramas. De fábrica es de solo lectura; con `rules` los eventos se mueven, se estiran y se crean, y con `form` se editan en un formulario.
+
+## Instalación
 
 ```bash
 npm install \
@@ -14,9 +16,9 @@ npm install \
 @import '@kore-ui/calendar-vue/theme.css';
 ```
 
-Necesita `createKoreUi()` de `@kore-ui/vue`, del que toma los colores, el idioma y el enlace de Inertia.
+Necesita `createKoreUi()` de `@kore-ui/vue`, del que toma los colores, el idioma y el enlace de Inertia. Si los eventos se pueden cambiar, el layout necesita además `<KoreToaster />`, donde salen los avisos.
 
-## En el navegador
+## Uso básico
 
 ```vue
 <script setup lang="ts">
@@ -29,15 +31,37 @@ const eventos: KoreCalendarEvent[] = [
 </script>
 
 <template>
-    <KoreCalendar :events="eventos" @range-change="({ start, end }) => pedir(start, end)" />
+    <KoreCalendar :events="eventos" />
 </template>
 ```
 
 Las horas son **de pared**, sin zona, y se pintan tal como llegan. `end` no entra: la feria acaba el 15.
 
-`range-change` salta al montar y cada vez que se ven otros días. `v-model:view` y `v-model:date` (`2026-10-12`) son opcionales.
+La vista y la fecha se siguen con `v-model:view` y `v-model:date` (`2026-10-12`). Son opcionales. Para pedir solo los eventos que se ven, escucha `range-change`, que salta al montar y cada vez que se ven otros días:
+
+```vue
+<KoreCalendar :events="eventos" @range-change="({ start, end }) => pedir(start, end)" />
+```
+
+## Vistas
+
+| Vista | Qué enseña |
+|---|---|
+| `month` | El mes, un día por celda. Lo que no cabe va en «+N más» |
+| `week` | La semana por horas |
+| `day` | Un día por horas |
+| `list` | La agenda: los eventos en lista, por días |
+| `resource-week` | La semana por horas, con una columna por recurso y día |
+| `resource-day` | Un día por horas, con una columna por recurso |
+| `timeline-day` | Cronograma de un día: una fila por recurso y las horas a lo ancho |
+| `timeline-week` | Cronograma de una semana |
+| `timeline-month` | Cronograma de un mes |
+
+`views` dice cuáles se pueden elegir y en qué orden. Las que son por recurso solo salen si hay recursos.
 
 ## Con Rust e Inertia
+
+Las zonas horarias, las repeticiones y las reglas las calcula el crate `kore-calendar-core`:
 
 ```rust
 use kore_calendar_core::{Calendar, CalendarEvent, Marker, View, ViewOptions, ViewRange, WallClock};
@@ -71,35 +95,72 @@ La vista y la fecha van en la dirección (`?view=week&date=2026-10-12`): se pued
 
 Si cambias `firstDay`, `hiddenDays`, `fixedWeeks` o `weekNumbers`, pon lo mismo en `ViewOptions`, o el servidor traerá otros días.
 
-| Opción de `useCalendarVisit` | |
-|---|---|
-| `only` | Las props que se vuelven a pedir. Sin ellas, todas |
-| `viewParam`, `dateParam` | Cómo se llaman en la dirección. `view` y `date`. Con dos calendarios en la página, cada uno los suyos |
-| `mobileView` | La vista con la que se abre en una pantalla estrecha, si la dirección no dice otra |
-| `action` | La ruta que guarda los cambios. Ver [Cambiar eventos](#cambiar-eventos) |
-| `visit` | Lo demás que admite `router.get` |
+Opciones de `useCalendarVisit()`:
+
+| Opción | Tipo | De fábrica | Descripción |
+|---|---|---|---|
+| `only` | `string[]` | todas | Las props de la página que se vuelven a pedir |
+| `viewParam` | `string` | `view` | Cómo se llama la vista en la dirección. Con dos calendarios en la página, cada uno el suyo |
+| `dateParam` | `string` | `date` | Cómo se llama la fecha |
+| `mobileView` | `KoreCalendarView` | — | La vista con la que se abre en una pantalla estrecha, si la dirección no dice otra |
+| `action` | `string` | — | La ruta que guarda los cambios. Ver [Guardar en Rust](#guardar-en-rust) |
+| `visit` | `object` | — | Lo demás que admite `router.get` |
 
 ## Eventos
 
-| Campo | |
-|---|---|
-| `id`, `title`, `start` | Obligatorios. `2026-10-12` o `2026-10-12 09:00`. Con el título vacío sale «(Sin título)» |
-| `end` | Sin él, una hora, o un día si es de día completo |
-| `allDay` | Sin decirlo, lo es si empieza y acaba en días sin hora |
-| `key` | Única por fecha. La pone Rust en las series |
-| `resourceIds` | A qué recursos pertenece |
-| `color` | Un token (`primary`, `success`, `chart-1` a `chart-8`…) o un color CSS. Sin él, el de su recurso |
-| `url` | Se pinta como enlace. Solo relativas, `http`, `https`, `mailto` y `tel` |
-| `display` | `background` tiñe su hueco y no ocupa sitio (por días, solo si los cubre enteros); `none` no se pinta; `block` y `list-item` fijan el aspecto en el mes |
-| `canMove`, `canResize`, `canEdit` | Si se puede mover, estirar o editar este, digan lo que digan las reglas |
-| `recurring`, `seriesId` | Es una fecha de una serie, y de cuál salió si se ha cambiado. Los pone Rust |
-| `hasEnd` | `false`: su `end` es el que se le supone. Lo pone Rust |
-| `overlap` | `false`: no admite otro encima |
-| `groupId` | Los del mismo grupo se pueden solapar entre sí |
-| `conflictsWith`, `conflictCount` | Las claves de los primeros que se le solapan, y cuántos son si no van todos. Los pone Rust con `Calendar::highlight_conflicts()` |
-| `meta` | Lo que quieras; llega al slot y a `event-click` |
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `id` | `string \| number` | Obligatorio |
+| `title` | `string` | Obligatorio. Vacío, sale «(Sin título)» |
+| `start` | `string` | Obligatorio. `2026-10-12` o `2026-10-12 09:00` |
+| `end` | `string` | No entra. Sin él, una hora, o un día si es de día completo |
+| `allDay` | `boolean` | De día completo. Sin decirlo, lo es si empieza y acaba en días sin hora |
+| `resourceIds` | `(string \| number)[]` | A qué [recursos](#recursos) pertenece |
+| `color` | `string` | Ver [Color de los eventos](#color-de-los-eventos) |
+| `url` | `string` | Se pinta como enlace. Solo relativas, `http`, `https`, `mailto` y `tel` |
+| `display` | `string` | `auto` de fábrica. `background` tiñe su hueco y no ocupa sitio (en las vistas por días, solo si los cubre enteros); `none` no se pinta; `block` y `list-item` fijan el aspecto en el mes |
+| `canMove` | `boolean` | Si se puede mover, digan lo que digan las reglas |
+| `canResize` | `boolean` | Si se puede cambiar su duración |
+| `canEdit` | `boolean` | Si se puede editar y eliminar |
+| `overlap` | `boolean` | `false`: no admite otro encima |
+| `groupId` | `string \| number` | Los del mismo grupo se pueden solapar entre sí |
+| `meta` | cualquiera | Lo que quieras. Llega al slot `event` y a `event-click` |
+| `key` | `string` | Única por fecha. La pone Rust en las series |
+| `recurring` | `boolean` | Es una fecha de una serie. Lo pone Rust |
+| `seriesId` | `string \| number` | De qué serie salió, si es una fecha cambiada. Lo pone Rust |
+| `hasEnd` | `boolean` | `false`: su `end` es el que se le supone. Lo pone Rust |
+| `conflictsWith` | `string[]` | Las claves de los eventos que se le solapan, o de los primeros. Las pone Rust con `Calendar::highlight_conflicts()` |
+| `conflictCount` | `number` | Cuántos se le solapan, si en `conflictsWith` no van todos |
 
-Uno que no se entiende se salta, con un aviso en desarrollo.
+Un evento que no se entiende se salta, con un aviso en desarrollo.
+
+### Color de los eventos
+
+`color` es un token (`primary`, `secondary`, `accent`, `success`, `warning`, `destructive`, `info`, `muted` o de `chart-1` a `chart-8`) o un color CSS. Sin él, el evento lleva el de su recurso y, si no tiene, el primario.
+
+### Pintar el evento a tu manera
+
+El slot `event` pinta lo de dentro, en todas las vistas. `look` dice dónde está: `bar`, `dot`, `timed` o `list`.
+
+```vue
+<KoreCalendar :events="eventos">
+    <template #event="{ event, time }">
+        <strong>{{ event.title }}</strong> {{ time }}
+    </template>
+</KoreCalendar>
+```
+
+## Eventos recurrentes
+
+Las fechas de una serie las calcula Rust, y llegan al navegador como eventos sueltos con `recurring: true`:
+
+```rust
+CalendarEvent::new(1, "Daily", "2026-10-01 09:00".parse()?)
+    .end("2026-10-01 09:15".parse()?)
+    .repeats("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR")
+```
+
+Al cambiar una fecha se pregunta si el cambio es para esa, para las siguientes o para todas. Con «todas», solo pasa a la serie lo que se ha cambiado: una fecha con su propio título no se lo pone a las demás. Sin `action`, el calendario aplica lo mismo a las fechas de la serie que tiene en la lista.
 
 ## Recursos
 
@@ -107,11 +168,38 @@ Uno que no se entiende se salta, con un aviso en desarrollo.
 <KoreCalendar :events="eventos" :resources="[{ id: 1, title: 'Sala Norte' }]" view="resource-day" />
 ```
 
-Cada uno es `{ id, title, group, color, order, parentId, businessHours, meta }`, y un evento dice los suyos en `resourceIds`. Las vistas por recurso y los cronogramas solo se ofrecen si hay alguno. `group` los junta en grupos que se pliegan y `parentId` los sangra.
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `id` | `string \| number` | Obligatorio. Es lo que va en `resourceIds` |
+| `title` | `string` | Obligatorio |
+| `group` | `string` | Los del mismo grupo van juntos. En el cronograma, el grupo se pliega |
+| `parentId` | `string \| number` | El recurso del que cuelga: sale debajo de él, sangrado |
+| `order` | `number` | Los que lo tienen van delante. El resto, por título |
+| `color` | `string` | El de sus eventos, si no dicen otro |
+| `businessHours` | como la prop | Su horario, en vez del horario del calendario |
+| `meta` | cualquiera | Lo que quieras. Llega al slot `resource` |
 
-En un cronograma por días, cada evento ocupa enteros los suyos; por horas mide lo que dura, y si es corto lleva el nombre al lado. Donde no caben la hora y el nombre, se queda el nombre. Cada ranura mide como poco lo que ocupa su rótulo. Con más de 100 filas (`virtualizeAfter`), el cronograma solo pinta las que se ven.
+En un cronograma por días, cada evento ocupa los suyos enteros. Por horas, mide lo que dura, y si es corto lleva el nombre al lado. Con más de 100 filas (`virtualizeAfter`), solo se pintan las que se ven.
 
-## Cambiar eventos
+## Horario laboral y disponibilidad
+
+`business-hours` oscurece lo que queda fuera. `true` es de lunes a viernes, de 9 a 17:
+
+```vue
+<KoreCalendar
+    :events="eventos"
+    :business-hours="[
+        { daysOfWeek: [1, 2, 3, 4], startTime: '09:00', endTime: '18:00' },
+        { daysOfWeek: [5], startTime: '09:00', endTime: '14:00' },
+    ]"
+/>
+```
+
+0 es domingo. Un turno de noche acaba pasadas las 24:00: `endTime: '26:00'`. Para que no se pueda mover ni crear nada fuera, `rules.withinHours` y `rules.createWithinHours`.
+
+Con `highlight-conflicts`, los eventos que llevan `conflictsWith` salen marcados con un icono y con un texto para los lectores de pantalla.
+
+## Mover, estirar y elegir un hueco
 
 En el navegador basta con decir qué se puede y recoger los eventos nuevos:
 
@@ -119,29 +207,41 @@ En el navegador basta con decir qué se puede y recoger los eventos nuevos:
 <KoreCalendar v-model:events="eventos" :rules="{ editable: true, creatable: true }" @select="crear" />
 ```
 
-| Regla | De fábrica | |
-|---|---|---|
-| `editable` | `false` | Mover, cambiar la duración y, con `form`, editar y eliminar |
-| `creatable` | `false` | Elegir un hueco: emite `select` |
-| `resourceEditable` | `true` | Pasar de un recurso a otro |
-| `snapMinutes` | `slotMinutes` | A qué se ajusta |
-| `snapOffsetMinutes` | `slotMinTime` | Desde dónde se cuentan esos pasos, en minutos desde medianoche. Con Rust llega de `Rules::slot_min`: si la rejilla no empieza en un paso (`08:15` con pasos de 30), ponlo también allí |
-| `keepDuration` | `false` | Conservar lo que duraba al pasar de día completo a con hora, y al revés |
-| `overlap`, `createOverlap` | `true` | Dejar que se solapen |
-| `withinHours`, `createWithinHours` | `false` | Solo dentro del horario |
-| `validFrom`, `validUntil` | — | Los límites |
+| Regla | Tipo | De fábrica | Descripción |
+|---|---|---|---|
+| `editable` | `boolean` | `false` | Mover, cambiar la duración y, con `form`, editar y eliminar |
+| `creatable` | `boolean` | `false` | Elegir un hueco: emite `select` y, con `form`, abre el formulario |
+| `resourceEditable` | `boolean` | `true` | Pasar un evento de un recurso a otro |
+| `snapMinutes` | `number` | `slotMinutes` | A qué se ajusta lo que se arrastra |
+| `snapOffsetMinutes` | `number` | `slotMinTime` | Desde dónde se cuentan esos pasos, en minutos desde medianoche. Con Rust llega de `Rules::slot_min`: si la rejilla no empieza en un paso (`08:15` con pasos de 30), ponlo también allí |
+| `keepDuration` | `boolean` | `false` | Conservar la duración al pasar de día completo a con hora, y al revés |
+| `overlap` | `boolean` | `true` | Dejar un evento encima de otro |
+| `createOverlap` | `boolean` | `true` | Crear uno encima de otro |
+| `withinHours` | `boolean` | `false` | Mover y estirar solo dentro del horario |
+| `createWithinHours` | `boolean` | `false` | Crear solo dentro del horario |
+| `validFrom` | `string` | — | Nada puede empezar antes |
+| `validUntil` | `string` | — | Nada puede acabar después |
 
-Para guardarlo en algún sitio, `action` recibe el cambio. El evento se ve ya en su destino, atenuado; si la promesa falla, vuelve, con el mensaje del error en un aviso. Varios seguidos se guardan de uno en uno. Si `action` escribe en la lista lo que dijo el servidor, eso es lo que queda. Con un `AbortError` el evento vuelve sin decir que ha fallado: es para cuando no se sabe si llegó. `useCalendarVisit` lo hace si se corta la conexión, vuelve a pedir los eventos y avisa.
+- **Ratón:** arrastrar mueve, los bordes estiran y arrastrar en un hueco lo elige. Escape o soltar fuera del calendario cancela. Cerca del borde, la rejilla se desplaza.
+- **Dedo:** hay que mantener pulsado; deslizar desplaza la página.
+- **Teclado:** ver [Teclado](#teclado).
+
+### Guardar los cambios
+
+`action` recibe cada cambio y lo guarda donde quieras:
 
 ```ts
-const guardar = ({ event, start, end, resourceIds }: KoreCalendarChange) => api.patch(`/citas/${event.id}`, { start, end, resourceIds });
+const guardar = ({ event, start, end, resourceIds }: KoreCalendarChange) =>
+    api.patch(`/citas/${event.id}`, { start, end, resourceIds });
 ```
 
-`undoable` ofrece «Deshacer» para el último cambio, salvo en las series, donde un aviso dice qué se ha movido. El aviso se quita al hacer otro cambio y al desmontar el calendario.
+El evento se ve ya en su destino, atenuado. Si la promesa falla, vuelve a donde estaba y un aviso dice el mensaje del error. Varios seguidos se guardan de uno en uno. Si `action` escribe en la lista lo que dijo el servidor, eso es lo que queda. Con un `AbortError`, el evento vuelve sin decir que ha fallado: es para cuando no se sabe si llegó.
 
-### Con Rust
+El cambio lleva `type` (`move`, `resize`, `create`, `edit`, `delete` o `undo`), `event` (como estaba), `start`, `end`, `allDay`, `resourceIds`, `title`, `color` y `request`, que es lo que lee Rust.
 
-`action` en `useCalendarVisit` manda el gesto por POST, con la vista y la fecha en la dirección. Navegar espera a que se guarde, y guardar, a que llegue lo que se ha pedido. Las reglas llegan en la página: `Calendar::new(reloj).rules(Rules { editable: true, ..Rules::default() })`.
+### Guardar en Rust
+
+Con `action` en `useCalendarVisit()`, el gesto va por POST a esa ruta, con la vista y la fecha en la dirección. Las reglas llegan en la página: `Calendar::new(reloj).rules(Rules { editable: true, ..Rules::default() })`.
 
 ```rust
 pub async fn store(Query(consulta): Query<Consulta>, request: laravel::http::Request) -> laravel::Result<Redirect> {
@@ -149,7 +249,7 @@ pub async fn store(Query(consulta): Query<Consulta>, request: laravel::http::Req
         invalid!(evento => Rejection::Invalid.to_json());
     };
     // Los días que se ven y los de destino: solo eventos que este usuario pueda ver.
-    let dias = match gesto.range(rango.render) { /* … */ };
+    let dias = match gesto.range(rango.data()) { /* … */ };
     let reunidos = calendario.collect(eventos_entre(dias).await?, dias)?;
 
     match calendario.apply(&reunidos.instances, &gesto) {
@@ -161,37 +261,42 @@ pub async fn store(Query(consulta): Query<Consulta>, request: laravel::http::Req
 }
 ```
 
-El navegador adelanta la respuesta con las mismas reglas, pero **decide Rust**. Un rechazo con `to_json()` se traduce al idioma del calendario; cualquier otro mensaje de validación se enseña tal cual.
+El navegador adelanta la respuesta con las mismas reglas, pero **decide Rust**. Un rechazo con `to_json()` se traduce al idioma del calendario; cualquier otro mensaje de validación se enseña tal cual. Si se corta la conexión, se vuelven a pedir los eventos y se avisa de que puede haberse guardado.
 
-Para deshacer, guarda `cambio.undo()` en la sesión y aplícalo con `Calendar::restore` cuando llegue `Request::Undo { id }`: si lo guardado es de otro evento, lo rechaza. La demo tiene el controlador completo.
+### Deshacer
 
-En una fecha de una serie se pregunta antes si el cambio es para esa, para las siguientes o para todas. Con «todas», solo pasa a la serie lo que se ha cambiado: una fecha con su propio título no se lo pone a las demás, y las que se llamaban como la serie se siguen llamando como ella. Sin `action`, el calendario aplica lo mismo a todas las fechas que tiene en la lista.
+`undoable` ofrece «Deshacer» en el aviso del último cambio. En las series no: el aviso dice qué se ha movido. Se quita al hacer otro cambio y al desmontar el calendario.
 
-### Formulario
+En Rust, guarda `cambio.undo()` en la sesión y aplícalo con `Calendar::restore` cuando llegue `Request::Undo { id }`: si lo guardado es de otro evento, lo rechaza.
+
+## Crear y editar eventos
 
 ```vue
 <KoreCalendar v-model:events="eventos" :rules="{ editable: true, creatable: true }" form />
 ```
 
-Con `form`, pulsar un evento lo abre para editarlo o eliminarlo, y elegir un hueco abre el de uno nuevo, igual que el botón «Nuevo evento» de la barra. Lo que se puede hacer lo dicen las reglas: un evento con `canMove: false` se abre con las fechas apagadas. Sigue abierto, con lo escrito, hasta que `action` termina bien.
+Con `form`, pulsar un evento abre su formulario para editarlo o eliminarlo. Elegir un hueco abre el de uno nuevo, igual que el botón «Nuevo evento» de la barra. Lo que se puede hacer lo dicen las reglas: un evento con `canMove: false` se abre con las fechas apagadas. Sigue abierto, con lo escrito, hasta que `action` termina bien.
 
-Con `timezone`, el formulario no admite una hora que se salte el cambio de hora de ese día.
-
-En los de día completo, la fecha de fin que se ve es el último día que ocupan. En el cambio, `end` sigue sin entrar.
+- En los de día completo, la fecha de fin que se ve es el último día que ocupan. En el cambio, `end` sigue sin entrar.
+- El título admite 255 caracteres.
+- Con `timezone`, no se admite una hora que se salte el cambio de hora de ese día.
+- Si `event-click` llama a `preventDefault()` en el evento del navegador, el formulario no se abre.
 
 `:form="{ repeat: true }"` añade «Repetir» (cada día, de lunes a viernes, cada semana, mes o año) y «Hasta». Las fechas las calcula Rust: sin servidor no se repite nada. «De lunes a viernes» no puede empezar en fin de semana. Una serie ya creada no cambia de repetición desde aquí.
 
-Para más campos, el slot `form`. Lo que se escriba en `meta` llega en el cambio:
+### Más campos
+
+Van en el slot `form`. Lo que se escriba en `meta` llega en el cambio:
 
 ```vue
 <KoreCalendar v-bind="calendario" form>
-    <template #form="{ meta, event }">
+    <template #form="{ meta }">
         <KoreTextarea v-model="meta.notas" name="meta.notas" label="Notas" />
     </template>
 </KoreCalendar>
 ```
 
-Un error de validación sale en el campo de su `name` (`title`, `start`, `start_time`, `end`, `end_time`, `until`, `resourceId`, `color` o el tuyo); el de un campo que no está a la vista, arriba. Con un `AbortError` dice que no se sabe si se ha guardado. En Rust, **`meta` llega sin comprobar**: valídalo antes de aplicar el gesto.
+Un error de validación sale en el campo de su `name`: `title`, `start`, `start_time`, `end`, `end_time`, `until`, `resourceId`, `color` o el tuyo. El de un campo que no está a la vista sale arriba. En Rust, **`meta` llega sin comprobar**: valídalo antes de aplicar el gesto.
 
 ```rust
 if let Request::Create { draft } | Request::Edit { draft, .. } = &gesto
@@ -202,84 +307,192 @@ if let Request::Create { draft } | Request::Edit { draft, .. } = &gesto
 }
 ```
 
-Con una `ref` se abre desde fuera: `create({ start: '2026-10-12 09:00' })`, sin nada para la próxima hora, y `edit(id)` para uno de los que se ven. Si `event-click` llama a `preventDefault()`, el formulario no se abre.
+### Abrirlo desde fuera
 
-### Con ratón, dedo y teclado
+Con una `ref`, `create()` abre uno nuevo en la próxima hora, `create({ start: '2026-10-12 09:00' })` en otra, y `edit(id)`, uno de los que se ven.
 
-- **Ratón:** arrastrar mueve, los bordes estiran y arrastrar en un hueco lo elige. Escape o soltar fuera del calendario cancela. Cerca del borde, la rejilla se desplaza.
-- **Dedo:** hay que mantener pulsado; deslizar desplaza la página.
-- **Teclado:** Espacio agarra el evento, las flechas lo mueven, Mayúsculas y flechas cambian el final, Intro guarda y Escape cancela. Intro sobre un día lo elige.
+```vue
+<script setup lang="ts">
+import { KoreCalendar, type KoreCalendarEvent } from '@kore-ui/calendar-vue';
+import { KoreButton } from '@kore-ui/vue';
+import { ref, useTemplateRef } from 'vue';
 
-## Props
+const eventos = ref<KoreCalendarEvent[]>([]);
+const calendario = useTemplateRef('calendario');
+</script>
 
-| Prop | De fábrica | |
-|---|---|---|
-| `events`, `resources` | `[]` | [Eventos](#eventos) y [recursos](#recursos) |
-| `view`, `date` | `month`, hoy | Con `v-model`. `month`, `week`, `day`, `list`, `resource-day`, `resource-week`, `timeline-day`, `timeline-week` o `timeline-month` |
-| `views` | las nueve | Las que se pueden elegir, en ese orden |
-| `mobileView` | — | Con cuál se abre en una pantalla estrecha |
-| `rules`, `form`, `action`, `undoable` | — | [Cambiar eventos](#cambiar-eventos) |
-| `now`, `timezone` | — | La hora al pintar la página y la zona del reloj. Los manda Rust |
-| `businessHours` | siempre abierto | `true`, `{ daysOfWeek, startTime, endTime }` o una lista. Oscurece lo cerrado |
-| `loading`, `truncated` | `false` | Está pidiendo; faltan fechas de una serie |
-| `toolbar` | `true` | |
-| `locale` | el de kore-ui | `es`, `en-US`. Las fechas salen en cualquier idioma; los textos, en español o inglés |
-| `formats` | | Opciones de `Intl.DateTimeFormat`: `monthTitle`, `weekTitle`, `dayTitle`, `dayHeader`, `dayLong`, `weekday`, `dayNumber`, `time` |
-| `firstDay` | el de kore-ui | 0 es domingo |
-| `hiddenDays` | `[]` | `[0, 6]` quita el fin de semana |
-| `weekNumbers` | `false` | `true` o `'iso'`, o `'january'` |
-| `maxEvents`, `maxEventRows` | — | Por día, en el mes. El resto va en «+N más» |
-| `fixedWeeks`, `showNonCurrentDates` | `true` | Siempre seis semanas; eventos en los días de relleno |
-| `slotMinutes` | `30` | |
-| `slotMinTime`, `slotMaxTime` | `00:00`, `24:00` | Puede pasar de las 24: `26:00`. En Rust, `ViewOptions::overflow` con esos segundos de más |
-| `scrollTime` | `08:00` | Dónde se abre si no se ve la hora actual |
-| `eventMinMinutes`, `eventShortMinutes` | `15`, `30` | Lo que ocupa como poco; hasta cuándo va en una línea |
-| `nextDayThreshold` | `00:00` | Lo que acaba antes de esta hora no ocupa el día siguiente. En un cronograma por días, lo que dura menos de 24 horas solo ocupa el día en que empieza |
-| `defaultMinutes`, `defaultAllDayDays` | `60`, `1` | Lo que dura un evento sin final |
-| `allDayMaxRows` | `5` | |
-| `slotEventOverlap` | `true` | Los que coinciden se montan un poco |
-| `maxStack` | `'auto'` | Cuántos lado a lado; el resto, en «+N más». `'auto'`, los que se puedan leer según el ancho; `null`, todos |
-| `showUnassigned` | `true` | En las vistas por recurso, una columna o fila «Sin recurso» si hay eventos sin recurso o con uno que no existe |
-| `datesAboveResources` | `false` | |
-| `timelineSlotMinutes` | 60 y 1440 | Un número, o uno por vista |
-| `eventOrder` | `start,-duration,allDay,title` | Un campo desconocido se busca en `meta` |
-| `eventOrderStrict` | `false` | |
-| `nowIndicator` | `true` | |
-| `highlightConflicts` | `false` | Marca los que llevan `conflictsWith` |
+<template>
+    <KoreButton label="Nueva cita" @click="calendario?.create()" />
+    <KoreCalendar ref="calendario" v-model:events="eventos" :rules="{ creatable: true }" form />
+</template>
+```
 
-Los nombres de meses y días salen de `Intl`, y en algunos idiomas cambian de un navegador a otro («Sept», «Sep»). Vue lo corrige al cargar.
+## Pantallas estrechas
 
-Para toda la aplicación, con la misma forma y los textos que quieras cambiar:
+`mobile-view` es la vista con la que se abre en una pantalla estrecha; `list` o `day` son las que mejor caben. El usuario puede cambiarla. La barra pasa a una lista desplegable de vistas, y las columnas que no caben se desplazan de lado.
+
+## Configuración
+
+Todos los [ajustes](#ajustes) se pueden dar una vez para toda la aplicación con `createKoreCalendar()`, y también los textos que quieras cambiar. Lo que diga la etiqueta manda.
 
 ```ts
+import { createKoreCalendar } from '@kore-ui/calendar-vue';
+
 app.use(createKoreCalendar({ hiddenDays: [0], messages: { today: 'Ahora' } }));
 ```
 
-## Eventos y slots
+Es opcional. Los textos están en español e inglés, según `locale`. Las fechas salen en cualquier idioma: las escribe `Intl`, y en algunos idiomas los nombres cambian de un navegador a otro («Sept», «Sep»). Vue lo corrige al cargar.
 
-- `event-click` (evento, nativo): solo si lo escuchas, o con `form`, se pueden pulsar los eventos, también con Intro, y con Espacio los que no se mueven. Los que llevan `url` navegan.
-- `range-change` (`{ view, date, start, end }`): los días que hay que pedir. Con `slotMaxTime` pasadas las 24:00 incluye el siguiente.
-- `update:events`, `change` (ya guardado) y `action-error` (error, cambio).
-- `select` (`{ start, end, allDay, resourceId }`): se ha elegido un hueco.
-- Slot `event`: `{ event, time, look }`. `look` es `bar`, `dot`, `timed` o `list`.
-- Slot `resource`: `{ resource, depth }`, la cabecera de una fila del cronograma.
-- Slot `toolbar`: `{ title, view, views, previous, today, next, setView }`; `actions` añade botones a la de fábrica.
-- Slot `empty`: la agenda sin eventos.
-- Slot `form`: `{ meta, event }`, más campos en el formulario. `event` es `null` si es nuevo.
-- Con una `ref`: `previous()`, `next()`, `today()`, `create()` y `edit()`.
+## Props
+
+| Prop | Tipo | De fábrica | Descripción |
+|---|---|---|---|
+| `v-model:events` | `KoreCalendarEvent[]` | `[]` | [Los eventos](#eventos). Sin `v-model`, `:events` |
+| `resources` | `KoreCalendarResource[]` | `[]` | [Los recursos](#recursos) |
+| `v-model:view` | `KoreCalendarView` | `month` | [La vista](#vistas). Si `month` no está en `views`, la primera |
+| `v-model:date` | `string` | hoy | Una fecha de lo que se ve: `2026-10-12` |
+| `businessHours` | `boolean \| KoreBusinessHoursBlock \| KoreBusinessHoursBlock[]` | `false` | [El horario](#horario-laboral-y-disponibilidad). `false`, siempre abierto |
+| `rules` | `KoreCalendarRules` | `{}` | [Qué se puede cambiar](#mover-estirar-y-elegir-un-hueco) |
+| `form` | `boolean \| { repeat?: boolean }` | `false` | [El formulario](#crear-y-editar-eventos) |
+| `action` | `(cambio) => unknown` | — | [Guarda un cambio](#guardar-los-cambios) |
+| `undoable` | `boolean` | `false` | Ofrece [deshacer](#deshacer) |
+| `timezone` | `string` | la del navegador | Solo para saber qué hora es: las horas de los eventos ya vienen en ella. La manda Rust |
+| `now` | `string` | — | La hora al pintar la página, `2026-10-12 09:00`. La manda Rust |
+| `loading` | `boolean` | `false` | Se están pidiendo eventos |
+| `truncated` | `boolean` | `false` | Faltan fechas de alguna serie: se dice sobre la rejilla. Lo manda Rust |
+| `toolbar` | `boolean` | `true` | La barra con el título y las vistas |
+
+### Ajustes
+
+Los mismos que admite `createKoreCalendar()`.
+
+| Prop | Tipo | De fábrica | Descripción |
+|---|---|---|---|
+| `views` | `KoreCalendarView[]` | las nueve | Las vistas que se pueden elegir, en ese orden |
+| `mobileView` | `KoreCalendarView \| null` | `null` | Con cuál se abre en una pantalla estrecha |
+| `locale` | `string` | el de `createKoreUi()` | `es`, `en-US` |
+| `formats` | `Partial<KoreCalendarFormats>` | `{}` | Opciones de `Intl.DateTimeFormat` para `monthTitle`, `weekTitle`, `dayTitle`, `dayHeader`, `dayLong`, `weekday`, `dayNumber` y `time` |
+| `firstDay` | `number` | el de `createKoreUi()` | Primer día de la semana. 0 es domingo |
+| `hiddenDays` | `number[]` | `[]` | Los días que no se enseñan. `[0, 6]` quita el fin de semana |
+| `weekNumbers` | `boolean \| 'iso' \| 'january'` | `false` | El número de cada semana en el mes. `true` es `iso`; con `january`, la 1 es la del 1 de enero |
+| `maxEvents` | `number \| null` | `null` | Eventos por día en el mes. El resto, en «+N más» |
+| `maxEventRows` | `number \| null` | `null` | Lo mismo, contando la línea de «+N más» |
+| `fixedWeeks` | `boolean` | `true` | El mes ocupa siempre seis semanas |
+| `showNonCurrentDates` | `boolean` | `true` | Los eventos en los días de relleno del mes |
+| `slotMinutes` | `number` | `30` | Lo que dura cada ranura de una vista por horas |
+| `slotMinTime` | `string` | `00:00` | La primera hora que se ve |
+| `slotMaxTime` | `string` | `24:00` | La última. Puede pasar de las 24: `26:00`. En Rust, `ViewOptions::overflow` con esos segundos de más |
+| `scrollTime` | `string` | `08:00` | Dónde se abre una vista por horas si no se ve la hora actual |
+| `eventMinMinutes` | `number` | `15` | Minutos que ocupa como poco un evento |
+| `eventShortMinutes` | `number` | `30` | Hasta cuántos minutos va en una sola línea |
+| `nextDayThreshold` | `string` | `00:00` | Lo que acaba de madrugada antes de esta hora no ocupa el día siguiente. En un cronograma por días, lo que dura menos de 24 horas solo ocupa el día en que empieza |
+| `defaultMinutes` | `number` | `60` | Lo que dura un evento sin final |
+| `defaultAllDayDays` | `number` | `1` | Lo mismo, en días, si es de día completo |
+| `allDayMaxRows` | `number \| null` | `5` | Filas de eventos de día completo sobre las horas |
+| `slotEventOverlap` | `boolean` | `true` | Los que coinciden se montan un poco unos sobre otros |
+| `maxStack` | `number \| 'auto' \| null` | `auto` | Cuántos van lado a lado; el resto, en «+N más». `auto`, los que se puedan leer; `null`, todos |
+| `showUnassigned` | `boolean` | `true` | Por recurso, una columna o fila «Sin recurso» si hay eventos sin ninguno, o con uno que no existe |
+| `datesAboveResources` | `boolean` | `false` | Por recurso, la fecha arriba y los recursos debajo |
+| `timelineSlotMinutes` | `number \| Record<vista, number>` | `60` por día; `1440` por semana y mes | La ranura de los cronogramas. Un número vale para todos |
+| `virtualizeAfter` | `number` | `100` | A partir de cuántas filas el cronograma solo pinta las que se ven |
+| `eventOrder` | `string` | `start,-duration,allDay,title` | Quién va antes. Campos separados por comas; con `-`, al revés. Uno desconocido se busca en `meta` |
+| `eventOrderStrict` | `boolean` | `false` | Ese orden manda también al colocar, aunque queden huecos |
+| `nowIndicator` | `boolean` | `true` | La línea de la hora actual |
+| `highlightConflicts` | `boolean` | `false` | Marca los eventos que llevan `conflictsWith` |
+
+Una hora o una regla mal escrita lanza un error al pintar, y también un `slotMaxTime` que no sea posterior a `slotMinTime`.
+
+## Slots
+
+| Slot | Recibe | Descripción |
+|---|---|---|
+| `event` | `{ event, time, look }` | [Lo de dentro de un evento](#pintar-el-evento-a-tu-manera) |
+| `resource` | `{ resource, depth }` | La cabecera de una fila del cronograma |
+| `toolbar` | `{ title, view, views, previous, today, next, setView }` | La barra entera |
+| `actions` | — | Botones para la barra de fábrica |
+| `empty` | — | La agenda sin eventos |
+| `form` | `{ meta, event }` | [Más campos](#más-campos) en el formulario. `event` es `null` si es nuevo |
+
+## Eventos que emite
+
+| Evento | Datos | Descripción |
+|---|---|---|
+| `event-click` | `evento, nativo` | Se ha pulsado un evento. Solo se pueden pulsar si lo escuchas o con `form`. Los que llevan `url` navegan |
+| `range-change` | `{ view, date, start, end }` | Los días que hay que pedir, al montar y al cambiar. `end` no entra. Con `slotMaxTime` pasadas las 24:00 incluye el siguiente |
+| `select` | `{ start, end, allDay, resourceId }` | Se ha elegido un hueco. `end` no entra |
+| `change` | `KoreCalendarChange` | Un cambio ya guardado |
+| `action-error` | `error, KoreCalendarChange` | `action` ha fallado |
+| `update:events` | `KoreCalendarEvent[]` | La lista con el cambio hecho |
+| `update:view` | `KoreCalendarView` | Se ha elegido otra vista |
+| `update:date` | `string` | Se ha ido a otra fecha |
+
+## Métodos
+
+Con una `ref` al componente:
+
+| Método | Descripción |
+|---|---|
+| `previous()` | Va al periodo anterior |
+| `next()` | Va al siguiente |
+| `today()` | Va a hoy |
+| `create(inicio?)` | Abre el formulario de uno nuevo |
+| `edit(id)` | Abre el formulario de uno que se ve |
 
 ## Teclado
 
-La rejilla es una sola parada del tabulador. Las flechas, Inicio y Fin mueven por los días; Re Pág y Av Pág cambian de periodo, y la T vuelve a hoy.
+La rejilla es una sola parada del tabulador.
 
-## Aspecto
-
-| Token | De fábrica |
+| Tecla | Qué hace |
 |---|---|
-| `--kore-calendar-max-height` | `44rem`. `none` quita el desplazamiento propio |
-| `--kore-calendar-slot-height` | `2.5rem` |
-| `--kore-calendar-event-height` | `1.5rem` |
-| `--kore-calendar-column-min` | `4.5rem` |
-| `--kore-calendar-resource-width` | `12rem`, y `-narrow` si es estrecho |
-| `--kore-calendar-timeline-slot-min`, `-row-min` | `6rem`, `2.5rem` |
-| `--kore-calendar-today`, `-now`, `-non-business`, `-other-month` | colores |
+| `←` `→` `↑` `↓` | Recorren los días |
+| `Inicio` `Fin` | Primer y último día de la fila |
+| `Re Pág` `Av Pág` | Periodo anterior y siguiente |
+| `T` | Hoy |
+| `Intro` | Sobre un evento, lo abre. Sobre un día, lo elige, con `rules.creatable` |
+| `Espacio` | Agarra el evento. Si no se puede cambiar, lo abre |
+
+Con un evento agarrado:
+
+| Tecla | Qué hace |
+|---|---|
+| `←` `→` `↑` `↓` | Lo mueven, también a otro recurso en las vistas por recurso. Si solo se puede estirar, cambian el final |
+| `Mayús` y flechas | Cambian el final |
+| `Intro` o `Espacio` | Lo sueltan y guardan |
+| `Escape` o `Tab` | Lo dejan donde estaba |
+
+## Accesibilidad
+
+- La rejilla es una tabla para los lectores de pantalla, y cada evento está en la celda del día en que empieza. Cada día dice su fecha completa, y hoy lleva `aria-current="date"`.
+- El título del periodo se anuncia al cambiarlo. Al agarrar, mover y soltar un evento con el teclado se anuncia dónde queda, y si no se puede, por qué.
+- «+N más» abre una ventana con todos los eventos del día. Al cerrarla, el foco vuelve al botón.
+- Lo que está fuera del horario es decoración y no se lee.
+- Lo que se pulsa mide 24 px como poco y 44 con el dedo. Se cambia con `--kore-calendar-target-min` y `--kore-calendar-target-coarse`.
+- En escritura de derecha a izquierda, las flechas se invierten.
+
+## Tokens del calendario
+
+Se cambian en tu CSS, después de importar el tema:
+
+```css
+:root {
+    --kore-calendar-slot-height: 3rem;
+}
+```
+
+| Token | De fábrica | Descripción |
+|---|---|---|
+| `--kore-calendar-max-height` | `44rem` | Alto máximo de las vistas por horas y de los cronogramas. `none` quita el desplazamiento propio |
+| `--kore-calendar-slot-height` | `2.5rem` | Alto de una ranura |
+| `--kore-calendar-event-height` | `1.5rem` | Alto de un evento en el mes y en el cronograma |
+| `--kore-calendar-column-min` | `4.5rem` | Ancho mínimo de una columna por horas |
+| `--kore-calendar-resource-width` | `12rem` | Ancho de la columna de recursos del cronograma |
+| `--kore-calendar-resource-width-narrow` | `7rem` | Lo mismo en estrecho |
+| `--kore-calendar-timeline-slot-min` | `6rem` | Ancho mínimo de una ranura del cronograma |
+| `--kore-calendar-timeline-row-min` | `2.5rem` | Alto mínimo de una fila del cronograma |
+| `--kore-calendar-timeline-group-height` | `2.5rem` | Alto de la fila de un grupo |
+| `--kore-calendar-target-min` | `1.5rem` | Lo que mide como poco lo que se pulsa |
+| `--kore-calendar-target-coarse` | `2.75rem` | Lo mismo con el dedo |
+| `--kore-calendar-today` | el primario al 8 % | Fondo de hoy |
+| `--kore-calendar-now` | `var(--kore-destructive)` | La línea de la hora actual |
+| `--kore-calendar-non-business` | un gris | Lo que queda fuera del horario |
+| `--kore-calendar-other-month` | `var(--kore-muted-fg)` | El número de los días de otro mes |
