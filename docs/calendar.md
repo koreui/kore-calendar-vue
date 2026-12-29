@@ -155,8 +155,8 @@ El slot `event` pinta lo de dentro, en todas las vistas. `look` dice d√≥nde est√
 Las fechas de una serie las calcula Rust, y llegan al navegador como eventos sueltos con `recurring: true`:
 
 ```rust
-CalendarEvent::new(1, "Daily", "2026-10-01 09:00".parse()?)
-    .end("2026-10-01 09:15".parse()?)
+CalendarEvent::new(1, "Daily", "2026-10-01 09:00".parse::<When>()?)
+    .end("2026-10-01 09:15".parse::<When>()?)
     .repeats("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR")
 ```
 

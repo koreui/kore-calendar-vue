@@ -95,13 +95,13 @@ const dateModel = defineModel<string>('date');
 
 const emit = defineEmits<{
     'event-click': [event: KoreCalendarEvent<Meta>, native: Event];
-    /** Al montar y cada vez que se ven otros días: es lo que hay que pedir. `end` no entra. */
     'update:events': [events: KoreCalendarEvent<Meta>[]];
     /** Ya está guardado. */
     change: [change: KoreCalendarChange<Meta>];
     'action-error': [error: unknown, change: KoreCalendarChange<Meta>];
     /** Se ha elegido un hueco, con `rules.creatable`. `end` no entra. */
     select: [selection: KoreCalendarSelection];
+    /** Al montar y cada vez que se ven otros días: es lo que hay que pedir. `end` no entra. */
     'range-change': [range: { view: KoreCalendarView; date: string; start: string; end: string }];
 }>();
 
