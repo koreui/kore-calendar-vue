@@ -261,7 +261,7 @@ export function decideDraft(item: CalendarItem | null, draft: Draft, board: Boar
     if (item) {
         const isSame = !hasTime && !hasResource && (last !== null) === item.hasEnd && title === item.event.title && (draft.color || null) === (item.event.color || null);
         if (isSame) return { unchanged: true };
-        const moves = hasResource || start !== item.start;
+        const moves = hasResource || start !== item.start || allDay !== item.allDay;
         const resizes = end - start !== item.end - item.start || allDay !== item.allDay;
         if (!canEdit(item, rules) || (moves && !canMove(item, rules)) || (resizes && !canResize(item, rules))) return { rejected: { code: 'not_editable' } };
         if (!hasTime && !hasResource) return { placement };

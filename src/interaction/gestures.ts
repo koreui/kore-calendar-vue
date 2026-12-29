@@ -368,9 +368,13 @@ export function useCalendarGestures(settings: GestureSettings) {
             const next = held.resource === null
                 ? (way < 0 ? columns.findLast(({ date }) => date === day) : undefined)
                 : columns[columns.findIndex(({ date, resource }) => date === day && resource === held.resource) + way];
-            if (!next || (next.resource !== held.resource && !settings.board().rules.resourceEditable)) return;
-            held.resource = next.resource;
-            return shift(next.date - day);
+            const isOpen = next && (next.resource === held.resource || settings.board().rules.resourceEditable);
+            if (isOpen) {
+                held.resource = next.resource;
+                return shift(next.date - day);
+            }
+            // Sin recurso no hay sala de al lado: cambia de día.
+            if (held.resource !== null) return;
         }
         if (lane.kind === 'day' && !isSide) return shift(way * 7 * DAY);
         if (byDay || (isSide && lane.kind !== 'timeline')) return shift(besideDay(held.start, way) - held.start);

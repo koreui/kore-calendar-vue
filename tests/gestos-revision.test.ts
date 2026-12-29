@@ -305,3 +305,14 @@ describe('carriles', () => {
         expect(caja.scrollTop).toBeLessThan(100);
     });
 });
+
+describe('un evento sin recurso, con el teclado', () => {
+    it.each([['resource-week', true], ['resource-day', true], ['resource-week', false], ['resource-day', false]])('%s, cambiar de sala: %s', async (view, resourceEditable) => {
+        montar({ events: [cita(1, 'Suelto', '14 09:00', '14 11:00')], resources: recursos, view, rules: { editable: true, resourceEditable } });
+        await agarrar('Suelto', 'ArrowRight', 'Enter');
+        await asentar();
+        expect(de(1).start).toBe('2026-10-15 09:00');
+        expect(de(1).resourceIds ?? []).toEqual([]);
+    });
+});
+

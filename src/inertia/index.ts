@@ -144,7 +144,7 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
                 replace: replace && !(target && !target.replace),
                 onCancelToken: (token) => (cancel = token.cancel),
                 // Vuelve a los días que había: hay que decir por qué.
-                onNetworkError: () => void toast.error(settingsOf({}).messages.navigation_failed, { key: 'kore-calendar-navigation' }),
+                onNetworkError: options.visit?.onNetworkError ?? (() => void toast.error(settingsOf({}).messages.navigation_failed, { key: 'kore-calendar-navigation' })),
                 onFinish: (done) => {
                     if (visit !== last) return;
                     cancel = undefined;
@@ -176,8 +176,9 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
                 ...options.visit,
                 ...only,
                 ...callbacks,
-                onNetworkError: () => {
+                onNetworkError: (error) => {
                     isOffline = true;
+                    return options.visit?.onNetworkError?.(error);
                 },
                 onFinish: (visit) => {
                     isCut = visit.interrupted || isOffline;

@@ -11,4 +11,7 @@
 - En Firefox, cerrar «+N más» pulsando fuera ya no elige el día de debajo.
 - En un cronograma de varios días, el nombre de cada evento dice también el día.
 - Los eventos de la ventana «+N más» miden 24 px de alto como poco, y 44 con el dedo.
-- Requisitos: Vue 3.5.10 y Tailwind CSS 4.1.
+- Con el teclado, un evento sin recurso vuelve a pasar al día siguiente aunque no haya sala a la que llevarlo.
+- Quitar el día completo en el formulario respeta `startEditable: false`, como ya hacía al moverlo.
+- `useCalendarVisit()` respeta el `onNetworkError` que se le pase en `visit`.
+- Requisitos: Vue 3.5.19, Tailwind CSS 4.1 y, si se usa, Inertia 3.3.

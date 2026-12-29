@@ -142,7 +142,7 @@ const guardar = ({ event, start, end, resourceIds }: KoreCalendarChange) => api.
 `action` en `useCalendarVisit` manda el gesto por POST, con la vista y la fecha en la dirección. Navegar espera a que se guarde, y guardar, a que llegue lo que se ha pedido. Las reglas llegan en la página: `Calendar::new(reloj).rules(Rules { editable: true, ..Rules::default() })`.
 
 ```rust
-pub async fn store(Query(consulta): Query<Consulta>, request: laravel::Request) -> laravel::Result<Redirect> {
+pub async fn store(Query(consulta): Query<Consulta>, request: laravel::http::Request) -> laravel::Result<Redirect> {
     let Ok(gesto) = serde_json::from_value::<kore_calendar_core::Request>(request.json()?) else {
         invalid!(evento => Rejection::Invalid.to_json());
     };
