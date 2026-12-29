@@ -16,6 +16,8 @@ const props = withDefaults(defineProps<{
     short?: boolean;
     /** Solo para verlo o abrirlo: en un panel no se puede arrastrar. */
     fixed?: boolean;
+    /** En un cronograma, uno tan corto que su nombre va al lado: qué parte del ancho es él. */
+    bar?: { from: number; size: number };
 }>(), { look: 'bar', isStart: true, isEnd: true });
 
 const calendar = useCalendarContext();
@@ -23,7 +25,12 @@ const linkTag = useLinkTag();
 
 const start = computed(() => calendar.formatter.time(props.item.start));
 const time = computed(() => (props.item.allDay ? '' : calendar.formatter.timeRange(props.item.start, props.item.end)));
+/** Donde no cabe entero, al menos se lee al pasar el ratón. */
+const tooltip = computed(() => [time.value, props.item.event.title].filter(Boolean).join(' '));
+const barStyle = computed(() => props.bar && { '--kc-bar-from': props.bar.from, '--kc-bar-size': props.bar.size });
 const conflict = computed(() => calendar.conflictLabel(props.item));
+/** En una columna estrecha, arriba taparía el nombre. */
+const isIconBelow = computed(() => props.look === 'timed' && !props.short);
 const href = computed(() => safeUrl(props.item.event.url));
 const isClickable = computed(() => calendar.isClickable(props.item) && !href.value);
 const isMovable = computed(() => !props.fixed && calendar.canMove(props.item));
@@ -56,18 +63,23 @@ function onKeydown(event: KeyboardEvent): void {
         :data-held="calendar.heldKey === item.key ? '' : undefined"
         :data-continues-before="isStart ? undefined : ''"
         :data-continues-after="isEnd ? undefined : ''"
-        :style="calendar.colorOf(item)"
+        :data-label="bar ? (bar.from > 0 ? 'before' : 'after') : undefined"
+        :title="tooltip"
+        :style="[calendar.colorOf(item), barStyle]"
         class="block min-w-0 overflow-hidden rounded-kore-sm text-xs leading-tight"
         :class="[
             look === 'dot' ? 'kore-calendar-event-dot flex items-center gap-1.5 px-1 py-0.5 text-kore-fg hover:bg-kore-muted kore-calendar-focus' : 'kore-calendar-event px-1.5 py-0.5',
-            look === 'timed' && 'h-full',
-            (conflict || isResizable) && 'relative',
-            conflict && 'kore-calendar-conflict pe-4',
+            look === 'timed' && 'h-full break-words',
+            look === 'bar' && !calendar.eventSlot && 'flex items-center',
+            (conflict || isResizable || bar) && 'relative',
+            conflict && 'kore-calendar-conflict',
+            conflict && !isIconBelow && 'pe-4',
             isMovable ? 'cursor-grab' : isClickable && 'cursor-pointer',
         ]"
         @click="isClickable && calendar.click(item, $event)"
         @keydown="onKeydown"
     >
+        <span v-if="bar" class="kore-calendar-event-bar" aria-hidden="true" />
         <component :is="calendar.eventSlot" v-if="calendar.eventSlot" :event="item.event" :time :look />
         <template v-else-if="look === 'dot'">
             <span class="kore-calendar-dot size-2 shrink-0 rounded-full" aria-hidden="true" />
@@ -75,20 +87,21 @@ function onKeydown(event: KeyboardEvent): void {
         </template>
         <template v-else-if="look === 'timed'">
             <span class="block font-medium" :class="short && 'truncate'">
-                <template v-if="short && isStart"><span class="font-normal tabular-nums">{{ start }}</span>{{ ' ' }}</template>{{ item.event.title }}
+                <template v-if="short && isStart"><span class="kore-calendar-event-hour font-normal tabular-nums">{{ start }}</span>{{ ' ' }}</template>{{ item.event.title }}
             </span>
             <span v-if="!short" class="block tabular-nums opacity-80">{{ time }}</span>
         </template>
-        <span v-else class="block truncate">
+        <span v-else class="kore-calendar-event-label relative min-w-0 max-w-full truncate">
             <template v-if="time && isStart"><span class="kore-calendar-event-time tabular-nums">{{ start }}</span>{{ ' ' }}</template><span class="kore-calendar-event-title font-medium">{{ item.event.title }}</span>
         </span>
         <template v-if="conflict">
-            <TriangleAlert class="absolute end-0.5 top-0.5 size-3 text-kore-destructive-text" aria-hidden="true" />
+            <TriangleAlert class="pointer-events-none absolute end-0.5 size-3 text-kore-destructive-text" :class="isIconBelow ? 'bottom-0.5' : 'top-0.5'" aria-hidden="true" />
             <span class="sr-only">{{ conflict }}</span>
         </template>
-        <template v-if="isResizable">
-            <span v-if="isStart" data-kore-resize="start" aria-hidden="true" class="kore-calendar-resize kore-calendar-resize-start absolute" :class="look === 'timed' ? 'kore-calendar-resize-y inset-x-0 top-0 cursor-ns-resize' : 'kore-calendar-resize-x inset-y-0 start-0 cursor-ew-resize'" />
-            <span v-if="isEnd" data-kore-resize="end" aria-hidden="true" class="kore-calendar-resize absolute" :class="look === 'timed' ? 'kore-calendar-resize-y inset-x-0 bottom-0 cursor-ns-resize' : 'kore-calendar-resize-x inset-y-0 end-0 cursor-ew-resize'" />
-        </template>
+        <!-- En uno con el nombre al lado, las asas van en su color y no en el nombre. -->
+        <span v-if="isResizable" :class="bar ? 'kore-calendar-event-grips' : 'contents'" aria-hidden="true">
+            <span v-if="isStart" data-kore-resize="start" class="kore-calendar-resize kore-calendar-resize-start absolute" :class="look === 'timed' ? 'kore-calendar-resize-y inset-x-0 top-0 cursor-ns-resize' : 'kore-calendar-resize-x inset-y-0 start-0 cursor-ew-resize'" />
+            <span v-if="isEnd" data-kore-resize="end" class="kore-calendar-resize absolute" :class="look === 'timed' ? 'kore-calendar-resize-y inset-x-0 bottom-0 cursor-ns-resize' : 'kore-calendar-resize-x inset-y-0 end-0 cursor-ew-resize'" />
+        </span>
     </component>
 </template>

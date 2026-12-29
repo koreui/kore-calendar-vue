@@ -84,9 +84,11 @@ export function selectBetween(from: Hit, to: Hit): Preview {
 export function pieceIn(lane: Lane, preview: Preview): { from: number; size: number; isFirst: boolean } | null {
     if (lane.resource !== preview.resource) return null;
     if ((lane.kind === 'allday' && !preview.allDay) || (lane.kind === 'time' && preview.allDay)) return null;
-    const part = intersect(lane, preview);
+    // En un cronograma por días, cada evento ocupa los suyos enteros.
+    const span = lane.kind === 'timeline' && isDayLane(lane) ? { start: startOfDay(preview.start), end: startOfDay(Math.max(preview.end - 1, preview.start)) + DAY } : preview;
+    const part = intersect(lane, span);
     if (!part) return null;
-    const isFirst = part.start === preview.start;
+    const isFirst = part.start === span.start;
     if (lane.kind === 'day' || lane.kind === 'allday') return { from: 0, size: 100, isFirst };
     const scale = 100 / (lane.end - lane.start);
     return { from: (part.start - lane.start) * scale, size: (part.end - part.start) * scale, isFirst };

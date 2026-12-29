@@ -278,6 +278,22 @@ describe('guardar', () => {
     });
 });
 
+describe('asas', () => {
+    it('cada evento que se puede estirar tiene las suyas, por sus extremos', () => {
+        const eventos = [{ id: 'largo', title: 'Largo', start: '2026-10-14 09:00', end: '2026-10-14 11:00', resourceIds: [1] }, { id: 'corto', title: 'Corto', start: '2026-10-14 12:00', end: '2026-10-14 12:15', resourceIds: [1] }];
+        for (const view of ['week', 'timeline-day']) {
+            montar({ view, resources: [{ id: 1, title: 'Uno' }], events: eventos });
+            for (const { title } of eventos) {
+                const evento = [...document.querySelectorAll<HTMLElement>('[data-kore-event]')].find((el) => el.textContent!.includes(title))!;
+                expect([...evento.querySelectorAll<HTMLElement>('[data-kore-resize]')].map((asa) => asa.dataset.koreResize)).toEqual(['start', 'end']);
+            }
+            // En el corto, en su color y no al final del nombre.
+            expect(document.querySelectorAll('.kore-calendar-event-grips [data-kore-resize]')).toHaveLength(view === 'week' ? 0 : 2);
+            document.body.innerHTML = '';
+        }
+    });
+});
+
 describe('carriles', () => {
     const at = (t: string) => parseMarker(t)!;
     const caja = { left: 0, right: 100, top: 0, bottom: 100, width: 100, height: 100 } as DOMRect;

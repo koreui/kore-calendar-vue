@@ -20,6 +20,8 @@ const root = useTemplateRef('root');
 const hasNumbers = computed(() => props.layout.weeks[0]?.weekNumber != null);
 const template = computed(() => ({ gridTemplateColumns: `${hasNumbers.value ? '2.5rem ' : ''}repeat(${props.layout.columns}, minmax(0, 1fr))` }));
 const laneOf = (date: Marker): Lane => ({ kind: 'day', ...daysFrom(date, 1), step: DAY, resource: null });
+/** La hora de comer no tiñe el día: solo lo que lo cubre entero. */
+const tintsOf = (date: Marker) => backgroundsIn(props.backgrounds, daysFrom(date, 1)).filter(({ size }) => size === 100);
 const cells = computed(() => props.layout.weeks.flatMap((week) => week.cells));
 const { active, onKeydown, onFocusin } = useRovingCells(root, () => ({
     total: cells.value.length,
@@ -66,7 +68,7 @@ const { active, onKeydown, onFocusin } = useRovingCells(root, () => ({
                 >
                     <div v-if="cell.isClosed" aria-hidden="true" class="kore-calendar-non-business kore-calendar-non-business-day" />
                     <template v-if="!cell.isDisabled">
-                        <div v-for="{ key, item } in backgroundsIn(backgrounds, daysFrom(cell.date, 1))" :key class="kore-calendar-background inset-0" :style="colorOf(item)">
+                        <div v-for="{ key, item } in tintsOf(cell.date)" :key class="kore-calendar-background inset-0" :style="colorOf(item)">
                             <span class="sr-only">{{ item.event.title }}</span>
                         </div>
                     </template>

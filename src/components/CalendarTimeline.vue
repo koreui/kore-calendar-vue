@@ -92,7 +92,9 @@ useInitialScroll(root, (el) => {
     el.scrollLeft = isRtl(el) ? -target : target;
 });
 
-const labelOf = ({ item }: { item: CalendarItem }): string => (item.allDay ? item.event.title : `${calendar.formatter.time(item.start)} ${item.event.title}`);
+/** Por días, la hora de comer sería una raya en cada uno: solo tiñen los días que cubren enteros. */
+const bandsOf = (row: TimelineRow & { type: 'resource' }) =>
+    backgroundsIn(props.backgrounds, props.axis, row.resource?.id).filter(({ item }) => !isByDay.value || item.end - item.start >= DAY);
 </script>
 
 <template>
@@ -164,14 +166,14 @@ const labelOf = ({ item }: { item: CalendarItem }): string => (item.allDay ? ite
                         <div role="cell" v-bind="calendar.isInteractive ? laneAttrs(laneOf(row)) : {}" class="kore-calendar-timeline-lane relative">
                             <div v-for="closed in track!.closed" :key="closed.left" aria-hidden="true" class="kore-calendar-non-business kore-calendar-non-business-h" :style="{ '--kc-left': closed.left, '--kc-width': closed.width }" />
                             <div
-                                v-for="band in backgroundsIn(backgrounds, axis, row.resource?.id)"
+                                v-for="band in bandsOf(row)"
                                 :key="band.key"
-                                class="kore-calendar-background inset-y-0 truncate px-1.5 text-xs text-kore-muted-fg"
+                                class="kore-calendar-background kore-calendar-background-h inset-y-0 text-xs text-kore-muted-fg"
                                 :style="[{ insetInlineStart: `${band.from}%`, width: `${band.size}%` }, colorOf(band.item)]"
-                            >{{ band.item.event.title }}</div>
+                            ><span class="block truncate px-1.5">{{ band.item.event.title }}</span></div>
                             <ul class="absolute inset-0">
                                 <li v-for="event in track!.events" :key="event.key" class="kore-calendar-timeline-slot" :style="{ '--kc-left': event.left, '--kc-width': event.width, '--kc-level': event.level }">
-                                    <CalendarEvent :item="event.item" :is-start="event.isStart" :is-end="event.isEnd" class="h-full" :title="labelOf(event)" />
+                                    <CalendarEvent :item="event.item" :is-start="event.isStart" :is-end="event.isEnd" :bar="event.bar" class="h-full" />
                                 </li>
                             </ul>
                             <CalendarPreview v-if="calendar.isInteractive" :lane="laneOf(row)" />

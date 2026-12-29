@@ -88,7 +88,7 @@ Si cambias `firstDay`, `hiddenDays`, `fixedWeeks` o `weekNumbers`, pon lo mismo 
 | `resourceIds` | A qué recursos pertenece |
 | `color` | Un token (`primary`, `success`, `chart-1` a `chart-8`…) o un color CSS. Sin él, el de su recurso |
 | `url` | Se pinta como enlace. Solo relativas, `http`, `https`, `mailto` y `tel` |
-| `display` | `background` tiñe su hueco y no ocupa sitio; `none` no se pinta; `block` y `list-item` fijan el aspecto en el mes |
+| `display` | `background` tiñe su hueco y no ocupa sitio (por días, solo si los cubre enteros); `none` no se pinta; `block` y `list-item` fijan el aspecto en el mes |
 | `canMove`, `canResize` | Si se puede cambiar este, digan lo que digan las reglas |
 | `overlap` | `false`: no admite otro encima |
 | `groupId` | Los del mismo grupo se pueden solapar entre sí |
@@ -101,7 +101,7 @@ Uno que no se entiende se salta, con un aviso en desarrollo.
 
 `{ id, title, group, color, order, parentId, businessHours, meta }`. Las vistas por recurso y los cronogramas solo se ofrecen si hay alguno. `group` los junta en grupos que se pliegan y `parentId` los sangra.
 
-Cada ranura del cronograma mide como poco lo que ocupa su rótulo. Con más de 100 filas (`virtualizeAfter`), el cronograma solo pinta las que se ven.
+En un cronograma por días, cada evento ocupa enteros los suyos; por horas mide lo que dura, y si es corto lleva el nombre al lado. Cada ranura mide como poco lo que ocupa su rótulo. Con más de 100 filas (`virtualizeAfter`), el cronograma solo pinta las que se ven.
 
 ## Cambiar eventos
 
@@ -267,5 +267,5 @@ La rejilla es una sola parada del tabulador. Las flechas, Inicio y Fin mueven po
 | `--kore-calendar-event-height` | `1.5rem` |
 | `--kore-calendar-column-min` | `4.5rem` |
 | `--kore-calendar-resource-width` | `12rem`, y `-narrow` si es estrecho |
-| `--kore-calendar-timeline-slot-min`, `-row-min` | `4.5rem`, `2.5rem` |
+| `--kore-calendar-timeline-slot-min`, `-row-min` | `6rem`, `2.5rem` |
 | `--kore-calendar-today`, `-now`, `-non-business`, `-other-month` | colores |

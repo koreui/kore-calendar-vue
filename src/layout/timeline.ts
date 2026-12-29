@@ -1,8 +1,8 @@
-import { placeable, type CalendarItem } from '../data/events';
+import { coveredDays, placeable, type CalendarItem } from '../data/events';
 import type { EventCompare } from '../data/order';
 import { byResource, type ResourceNode } from '../data/resources';
 import { gapsOf, openIntervals, opensOn, type HoursBlock } from '../time/hours';
-import { DAY, MINUTE, secondsOfDay, type Marker } from '../time/marker';
+import { DAY, MINUTE, secondsOfDay, startOfDay, type Marker } from '../time/marker';
 import { eachDay, intersect, type DateRange } from '../time/range';
 import type { ViewRange } from '../time/view';
 import { buildLevels } from './placement';
@@ -16,6 +16,8 @@ export interface TimelineEvent {
     level: number;
     isStart: boolean;
     isEnd: boolean;
+    /** Uno tan corto que su nombre va al lado: qué parte de lo que ocupa es él, en tanto por ciento. */
+    bar?: { from: number; size: number };
 }
 
 export type TimelineRow =
@@ -45,6 +47,9 @@ export interface TimelineOptions {
     slotSeconds?: number;
     strict?: boolean;
     hours?: readonly HoursBlock[];
+    /** Que quepa el nombre de todos: por días, cada uno ocupa sus días enteros; por horas, los cortos lo llevan al lado. */
+    readable?: boolean;
+    nextDayThreshold?: number;
 }
 
 export function layoutTimeline(range: ViewRange, items: readonly CalendarItem[], now: Marker, options: TimelineOptions): TimelineLayout {
@@ -70,7 +75,7 @@ export function layoutTimeline(range: ViewRange, items: readonly CalendarItem[],
         let placed = tracks.get(key);
         if (!placed) {
             tracks.set(key, placed = {
-                ...placeTrack(resource ? own.get(resource.id) ?? [] : shown, axis, percent, slotSeconds, options.strict ?? false),
+                ...placeTrack(resource ? own.get(resource.id) ?? [] : shown, axis, percent, slotSeconds, options),
                 closed: resource?.hours ? closedOf(resource.hours) : calendarClosed,
             });
         }
@@ -98,32 +103,52 @@ function rowsOf(resources: readonly ResourceNode[]): TimelineRow[] {
     return [...groups].flatMap(([label, own]) => [{ type: 'group' as const, key: `g:${label}`, label, count: own.length }, ...own.map(rowOf)]);
 }
 
-function placeTrack(items: readonly CalendarItem[], axis: DateRange, percent: (seconds: number) => number, slotSeconds: number, strict: boolean) {
+function placeTrack(items: readonly CalendarItem[], axis: DateRange, percent: (seconds: number) => number, slotSeconds: number, { strict = false, readable: isReadable = false, nextDayThreshold }: TimelineOptions) {
     // Uno de un minuto en una vista de un mes no se vería.
     const minimum = Math.max(1, Math.floor(slotSeconds / 4));
+    const isByDay = isReadable && slotSeconds >= DAY;
     const sources = items.flatMap((item, order) => {
-        const part = intersect(item, axis);
-        return part ? [{
+        const own = isByDay ? wholeDays(item, axis, nextDayThreshold) : item;
+        const part = intersect(own, axis);
+        if (!part) return [];
+        const bar = { start: part.start, end: Math.min(axis.end, Math.max(part.end, part.start + minimum)) };
+        const box = isReadable && !isByDay && bar.end - bar.start <= slotSeconds / 2 ? withLabel(bar, axis, slotSeconds) : bar;
+        return [{
             key: item.key,
             order,
-            start: part.start,
-            end: Math.min(axis.end, Math.max(part.end, part.start + minimum)),
-            isStart: part.start === item.start,
-            isEnd: part.end === item.end,
-            payload: item,
-        }] : [];
+            ...box,
+            isStart: part.start === own.start,
+            isEnd: part.end === own.end,
+            payload: { item, bar },
+        }];
     });
     const { levels } = buildLevels(sources, strict);
     const events = levels.flatMap((entries, level) => entries.map(({ key, payload, start, end, isStart, isEnd }): TimelineEvent => ({
         key,
-        item: payload,
+        item: payload.item,
         left: percent(start - axis.start),
         width: percent(end - start),
         level,
         isStart,
         isEnd,
+        ...(payload.bar.end - payload.bar.start < end - start && {
+            bar: { from: ((payload.bar.start - start) / (end - start)) * 100, size: ((payload.bar.end - payload.bar.start) / (end - start)) * 100 },
+        }),
     })));
     return { events: events.sort((a, b) => a.left - b.left || a.level - b.level), levels: Math.max(1, levels.length) };
+}
+
+/** Los días que toca. Una hora de un día sería una raya sin sitio para su nombre. */
+function wholeDays(item: CalendarItem, axis: DateRange, threshold?: number): DateRange {
+    const days = coveredDays(item, threshold);
+    // Si el margen de madrugada lo deja fuera, sigue estando aquí.
+    return intersect(days, axis) ? days : { start: startOfDay(item.start), end: startOfDay(item.end - 1) + DAY };
+}
+
+/** Le reserva una ranura para el nombre: detrás o, si se acaba el día, delante. */
+function withLabel({ start, end }: DateRange, axis: DateRange, slotSeconds: number): DateRange {
+    const isAfter = axis.end - end >= slotSeconds || start - axis.start < slotSeconds;
+    return isAfter ? { start, end: Math.min(axis.end, end + slotSeconds) } : { start: start - slotSeconds, end };
 }
 
 /** Con ranuras de un día o más no se pintan horas sueltas: solo los días cerrados enteros. */

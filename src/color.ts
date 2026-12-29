@@ -6,7 +6,8 @@ const COLOR = /^(?:#[\da-f]{3,8}|(?:rgba?|hsla?|oklch|oklab|lab|lch)\([\da-z.,%\
 export function cssColor(color: string | null | undefined): string | null {
     const text = color?.trim();
     if (!text) return null;
-    if (TOKEN.test(text)) return `var(--kore-${text})`;
+    // `--kore-muted` es un fondo: un evento de ese color no se vería.
+    if (TOKEN.test(text)) return text === 'muted' ? 'var(--kore-muted-fg)' : `var(--kore-${text})`;
     return COLOR.test(text) ? text : null;
 }
 

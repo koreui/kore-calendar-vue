@@ -242,7 +242,7 @@ const layout = computed(() => {
     if (name.startsWith('timeline-')) {
         const slot = own.timelineSlotMinutes;
         const minutes = typeof slot === 'number' ? slot : slot[name] ?? (name === 'timeline-day' ? 60 : 1440);
-        return layoutTimeline(range.value, items.value, now.value, { ...common, resources: nodes.value, slotSeconds: minutes * MINUTE });
+        return layoutTimeline(range.value, items.value, now.value, { ...common, resources: nodes.value, slotSeconds: minutes * MINUTE, readable: true });
     }
     return layoutTimeGrid(range.value, items.value, now.value, {
         ...common,

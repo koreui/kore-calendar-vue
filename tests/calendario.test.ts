@@ -219,6 +219,48 @@ describe('cronograma', () => {
         expect(wrapper!.findAll('.kore-calendar-timeline-row')[3]!.attributes('aria-rowindex')).toBe('5');
     });
 
+    const cita = (id: string, start: string, end: string, extra = {}) => ({ id, title: `Cita ${id}`, start: `2026-10-${start}`, end: `2026-10-${end}`, resourceIds: ['a'], ...extra });
+    const hueco = (id: string) => {
+        const li = wrapper!.findAll('.kore-calendar-timeline-slot').find((el) => el.text().includes(`Cita ${id}`))!;
+        const { style } = li.element as HTMLElement;
+        return { left: Number(style.getPropertyValue('--kc-left')), width: Number(style.getPropertyValue('--kc-width')), level: style.getPropertyValue('--kc-level'), li };
+    };
+
+    it('por días, cada evento ocupa enteros los suyos', () => {
+        montar({ view: 'timeline-week', resources: recursos, events: [cita('1', '14 09:00', '14 09:15'), cita('2', '14 18:00', '14 19:00'), cita('3', '15 23:00', '16 10:00')] });
+        const dia = 100 / 7;
+        expect(hueco('1').left).toBeCloseTo(2 * dia, 1);
+        expect(hueco('1').width).toBeCloseTo(dia, 1);
+        // No chocan a esas horas, pero sus nombres sí.
+        expect(hueco('2').level).not.toBe(hueco('1').level);
+        expect(hueco('3').width).toBeCloseTo(2 * dia, 1);
+        expect(wrapper!.find('.kore-calendar-event-bar').exists()).toBe(false);
+    });
+
+    it('por horas, uno corto mide lo que dura y lleva el nombre al lado', () => {
+        montar({ view: 'timeline-day', resources: recursos, events: [cita('1', '14 09:00', '14 09:15'), cita('2', '14 09:30', '14 10:30'), cita('3', '14 23:45', '15 00:00')] });
+        const barra = hueco('1').li.get('.kore-calendar-event');
+        const ancho = Number((barra.element as HTMLElement).style.getPropertyValue('--kc-bar-size'));
+        expect(barra.attributes('data-label')).toBe('after');
+        expect((hueco('1').width * ancho) / 100).toBeCloseTo((0.25 / 24) * 100, 1);
+        // Su nombre no tapa al siguiente.
+        expect(hueco('2').level).not.toBe(hueco('1').level);
+        expect(hueco('2').li.get('.kore-calendar-event').attributes('data-label')).toBeUndefined();
+        // Al final del día ya no cabe detrás.
+        expect(hueco('3').li.get('.kore-calendar-event').attributes('data-label')).toBe('before');
+    });
+
+    it('la hora de comer no tiñe el día entero, ni en el mes ni en el cronograma', () => {
+        const fondos = [cita('comida', '14 14:00', '14 15:00', { display: 'background' }), cita('fiesta', '15', '16', { display: 'background', allDay: true })];
+        for (const view of ['month', 'timeline-week']) {
+            montar({ view, resources: recursos, events: fondos });
+            expect(wrapper!.findAll('.kore-calendar-background').map((el) => el.text())).toEqual(['Cita fiesta']);
+            wrapper!.unmount();
+        }
+        montar({ view: 'timeline-day', resources: recursos, events: fondos });
+        expect(wrapper!.findAll('.kore-calendar-background').map((el) => el.text())).toEqual(['Cita comida']);
+    });
+
     it('con la semana por horas, cada día dice su fecha', () => {
         montar({ view: 'timeline-week', resources: recursos, timelineSlotMinutes: 720 });
         expect(wrapper!.findAll('[role=columnheader]').slice(1, 5).map((c) => c.text())).toEqual(['lun 12', '12:00', 'mar 13', '12:00']);
