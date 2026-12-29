@@ -2,7 +2,7 @@ import { placeable, type CalendarItem } from '../data/events';
 import type { EventCompare } from '../data/order';
 import { byResource, type ResourceNode } from '../data/resources';
 import { gapsOf, openIntervals, type HoursBlock } from '../time/hours';
-import { DAY, startOfDay, type Marker } from '../time/marker';
+import { DAY, MINUTE, startOfDay, type Marker } from '../time/marker';
 import { intersect, type DateRange } from '../time/range';
 import type { ViewRange } from '../time/view';
 import { sliceDays, toSources, type DaySegment } from './days';
@@ -85,7 +85,7 @@ export function layoutTimeGrid(range: ViewRange, items: readonly CalendarItem[],
     const columns = columnsOf(range.days, options.resources ?? null, options.datesAboveResources ?? false);
 
     const slots: TimeGridLayout['slots'] = [];
-    for (let time = slotMin; time < slotMax; time += Math.max(1, slotSeconds)) slots.push({ time, top: percent(time - slotMin) });
+    for (let time = slotMin; time < slotMax; time += slotSeconds >= MINUTE ? slotSeconds : 1800) slots.push({ time, top: percent(time - slotMin) });
 
     const timed = shown.filter(({ allDay }) => !allDay);
     const own = byResource(timed);

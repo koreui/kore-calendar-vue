@@ -123,6 +123,7 @@ export function useCalendarSettings(): (own: KoreCalendarSettings) => { settings
             ...defined(own),
         } as ResolvedSettings;
         settings.locale = settings.locale.replaceAll('_', '-');
+        if (!(settings.slotMinutes >= 1)) settings.slotMinutes = DEFAULTS.slotMinutes;
         return { settings, messages: { ...(/^es\b/i.test(settings.locale) ? es : en), ...messages } };
     };
 }

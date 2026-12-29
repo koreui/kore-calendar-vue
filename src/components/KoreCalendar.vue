@@ -9,8 +9,8 @@ export interface KoreCalendarSelection {
 </script>
 
 <script setup lang="ts" generic="Meta = unknown">
-import { computed, getCurrentInstance, nextTick, onMounted, provide, reactive, shallowRef, useId, useSlots, useTemplateRef, watch, type Slot } from 'vue';
-import { colorStyle } from '../color';
+import { computed, getCurrentInstance, nextTick, onBeforeUpdate, onMounted, provide, reactive, shallowReactive, shallowRef, useId, useSlots, useTemplateRef, watch, type ShallowRef, type Slot } from 'vue';
+import { colorStyle, isKnownColor } from '../color';
 import { CALENDAR_CONTEXT, type CalendarContext, type KoreCalendarEventSlot } from '../composables/calendar-context';
 import { useNow } from '../composables/now';
 import { useCalendarSettings, type KoreCalendarSettings } from '../config';
@@ -28,7 +28,7 @@ import { layoutTimeGrid } from '../layout/time-grid';
 import { layoutTimeline } from '../layout/timeline';
 import { replaceText } from '../text';
 import { parseHours, parseTime, type KoreBusinessHours } from '../time/hours';
-import { formatDate, MINUTE, parseMarker, startOfDay, type Marker } from '../time/marker';
+import { DAY, formatDate, MINUTE, parseMarker, startOfDay, type Marker } from '../time/marker';
 import { KORE_CALENDAR_VIEWS, viewRange, type KoreCalendarView } from '../time/view';
 import CalendarList from './CalendarList.vue';
 import CalendarScope from './CalendarScope.vue';
@@ -101,6 +101,16 @@ defineSlots<{
 
 const slots = useSlots();
 const instance = getCurrentInstance();
+// Ni los slots ni quién escucha son reactivos, y un `v-if` o un `v-for` los cambia.
+const eventSlot = shallowRef(slots.event);
+const isClickable = shallowRef(false);
+const readOutside = (): void => {
+    eventSlot.value = slots.event;
+    isClickable.value = Boolean(instance?.vnode.props?.onEventClick);
+};
+readOutside();
+onBeforeUpdate(readOutside);
+
 const resolve = useCalendarSettings();
 const resolved = computed(() => resolve(props));
 const settings = computed(() => resolved.value.settings);
@@ -117,6 +127,18 @@ const read = computed(() => readEvents(
 ));
 const nodes = computed(() => readResources(props.resources, settings.value.locale, (resource, reason) => warn('Recurso', resource.id, reason)));
 const resourceColors = computed(() => new Map(nodes.value.map(({ id, resource }) => [id, resource.color])));
+
+/** Los que el navegador no entiende: el evento se queda con el color de fábrica. */
+const unknownColors = shallowReactive(new Set<string>());
+const styleOf = (color: string | null | undefined) => (color && unknownColors.has(color) ? undefined : colorStyle(color));
+// Al montar y no antes: en el servidor no se puede saber.
+onMounted(() => watch([() => props.events, () => props.resources], () => {
+    for (const color of new Set([...props.events, ...props.resources].map(({ color }) => color))) {
+        if (!color || unknownColors.has(color) || isKnownColor(color)) continue;
+        unknownColors.add(color);
+        warn('Color', color, 'el navegador no lo entiende');
+    }
+}, { immediate: true }));
 
 const now = useNow(() => props);
 const hours = computed(() => parseHours(props.businessHours));
@@ -233,10 +255,11 @@ const today = (): void => setDate(now.value);
 const CONFLICT_TITLES = 3;
 function conflictLabel(item: CalendarItem): string | null {
     if (!settings.value.highlightConflicts) return null;
-    const titles = [...new Set((item.event.conflictsWith ?? []).flatMap((key) => byKey.value.get(key)?.event.title ?? []))];
+    const { conflictsWith = [], conflictCount } = item.event;
+    const titles = [...new Set(conflictsWith.flatMap((key) => byKey.value.get(key)?.event.title ?? []))];
     if (!titles.length) return null;
     const named = titles.slice(0, CONFLICT_TITLES).map((name) => text('event_quoted', { title: name })).join(', ');
-    const more = titles.length - CONFLICT_TITLES;
+    const more = (conflictCount ? conflictCount - conflictsWith.length : 0) + Math.max(0, titles.length - CONFLICT_TITLES);
     return text('conflict', { with: more > 0 ? text('conflict_more', { titles: named, count: more }) : named });
 }
 
@@ -273,11 +296,10 @@ provide(CALENDAR_CONTEXT, reactive({
     settings,
     formatter,
     text,
-    colorOf: (item: CalendarItem) => colorStyle(item.event.color ?? item.resourceIds.map((id) => resourceColors.value.get(id)).find(Boolean)),
+    colorOf: (item: CalendarItem) => styleOf(item.event.color ?? item.resourceIds.map((id) => resourceColors.value.get(id)).find(Boolean)),
+    resourceColor: ({ color }: KoreCalendarResource) => styleOf(color),
     conflictLabel,
-    get isClickable() {
-        return Boolean(instance?.vnode.props?.onEventClick);
-    },
+    isClickable,
     click: (item: CalendarItem, native: Event) => emit('event-click', item.event as KoreCalendarEvent<Meta>, native),
     isInteractive,
     isCreatable: computed(() => isInteractive.value && rules.value.creatable),
@@ -290,21 +312,27 @@ provide(CALENDAR_CONTEXT, reactive({
     isSaving,
     helpId: `${id}-mover`,
     createHelpId: `${id}-crear`,
-    eventSlot: computed(() => slots.event as Slot<KoreCalendarEventSlot> | undefined),
+    eventSlot: eventSlot as unknown as ShallowRef<Slot<KoreCalendarEventSlot> | undefined>,
 }) as unknown as CalendarContext);
 
 const shown = computed(() => {
     const { active, date: day } = range.value;
-    return { view: view.value, date: formatDate(day), start: formatDate(active.start), end: formatDate(active.end) };
+    // Pasadas las 24:00, la última columna enseña la madrugada del día siguiente.
+    const isGrid = layout.value.kind === 'time-grid';
+    const [before, after] = isGrid ? [Math.min(0, slotSpan.value.min), Math.max(0, slotSpan.value.max - DAY)] : [0, 0];
+    return { view: view.value, date: formatDate(day), start: formatDate(active.start + before), end: formatDate(active.end + after + DAY - 1) };
 });
+const emitRange = (): void => emit('range-change', shown.value);
 onMounted(() => {
     const { mobileView } = settings.value;
     const isNarrow = typeof matchMedia === 'function' && matchMedia('(max-width: 640px)').matches;
-    if (isNarrow && mobileView && mobileView !== view.value && views.value.includes(mobileView)) setView(mobileView);
-    else emit('range-change', shown.value);
+    if (!isNarrow || !mobileView || mobileView === view.value || !views.value.includes(mobileView)) return emitRange();
+    setView(mobileView);
+    // Quien lleva `view` puede no aceptarla, y aun así necesita saber qué se ve.
+    void nextTick(() => view.value !== mobileView && emitRange());
 });
 watch(shown, (is, was) => {
-    if (is.view !== was.view || is.date !== was.date || is.start !== was.start || is.end !== was.end) emit('range-change', is);
+    if (is.view !== was.view || is.date !== was.date || is.start !== was.start || is.end !== was.end) emitRange();
 });
 
 /** Re Pág y Av Pág cambian de periodo y la T vuelve a hoy, si no se está escribiendo. */
@@ -328,7 +356,7 @@ defineExpose({ previous, next, today });
 </script>
 
 <template>
-    <div ref="root" class="kore-calendar w-full space-y-3" :aria-busy="loading || undefined" @keydown="onKeydown" v-on="isInteractive ? listeners : {}">
+    <div ref="root" class="kore-calendar isolate w-full space-y-3" :aria-busy="loading || undefined" @keydown="onKeydown" v-on="isInteractive ? listeners : {}">
         <template v-if="toolbar">
             <slot name="toolbar" :title :view :views :previous :today :next :set-view>
                 <CalendarToolbar :title :view :views :loading @previous="previous" @today="today" @next="next" @view="setView">

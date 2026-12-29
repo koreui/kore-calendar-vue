@@ -2,6 +2,7 @@
 import { inject, type InjectionKey, type Slot } from 'vue';
 import type { ResolvedSettings } from '../config';
 import type { CalendarItem, KoreCalendarEvent } from '../data/events';
+import type { KoreCalendarResource } from '../data/resources';
 import type { CalendarFormatter } from '../format';
 import type { Preview } from '../interaction/lanes';
 import type { KoreCalendarMessages } from '../locale/es';
@@ -12,6 +13,7 @@ export interface CalendarContext {
     text(key: keyof KoreCalendarMessages, values?: Record<string, string | number>): string;
     /** Lo que se pone en `style`. */
     colorOf(item: CalendarItem): Record<string, string> | undefined;
+    resourceColor(resource: KoreCalendarResource): Record<string, string> | undefined;
     /** Con qué choca, dicho con palabras. `null` si no choca o no se marcan. */
     conflictLabel(item: CalendarItem): string | null;
     /** Alguien escucha `event-click`. */

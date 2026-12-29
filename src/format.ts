@@ -30,7 +30,7 @@ export const FORMATS: KoreCalendarFormats = {
 };
 
 /** Node y cada navegador ponen sus espacios, y sin igualarlos la página no hidrata bien: `12–18 oct` y `12 – 18 oct`. */
-const plain = (text: string): string => text.replace(/[\u2009\u202f]/g, ' ').replace(/\s*–\s*/g, ' – ');
+const plain = (text: string): string => text.replace(/[\u00a0\u2009\u202f]/g, ' ').replace(/\s*–\s*/g, ' – ');
 
 export interface CalendarFormatter {
     format(at: Marker, name: keyof KoreCalendarFormats): string;
@@ -54,7 +54,9 @@ export function createFormatter(locale: string, formats: Partial<KoreCalendarFor
         // En inglés, unos dicen `Mon 12` y otros `12 Mon`.
         if (name === 'dayHeader' && !formats.dayHeader) return `${format(at, 'weekday')} ${format(at, 'dayNumber')}`;
         // Con un `Date` y no con el número: el reloj falso de Playwright lee un 0 como «ahora».
-        return plain(get(name).format(new Date(at * 1000)));
+        const text = plain(get(name).format(new Date(at * 1000)));
+        // Firefox escribe `09:00` donde los demás ponen `9:00`.
+        return name === 'time' && !formats.time ? text.replace(/^0(?=\d)/, '') : text;
     };
     const time = (at: Marker) => format(at, 'time');
     const heading: CalendarFormatter['heading'] = (at, name) => capitalize(format(at, name));

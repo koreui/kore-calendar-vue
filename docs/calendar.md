@@ -44,9 +44,9 @@ let calendario = Calendar::new(WallClock::new("Europe/Madrid")?);
 let rango = ViewRange::new(vista, fecha, &ViewOptions::default());
 
 // Lo que hay que traer de la base de datos.
-let (desde, hasta) = rango.query(calendario.clock(), &ViewOptions::default());
+let (desde, hasta) = rango.query(calendario.clock());
 
-let reunidos = calendario.collect(eventos, rango.render)?;
+let reunidos = calendario.collect(eventos, rango.data())?;
 let calendario = calendario.page(&rango, &reunidos);
 Ok(inertia::render("Agenda", props! { calendario }))
 ```
@@ -72,7 +72,7 @@ Si cambias `firstDay`, `hiddenDays`, `fixedWeeks` o `weekNumbers`, pon lo mismo 
 | Opción de `useCalendarVisit` | |
 |---|---|
 | `only` | Las props que se vuelven a pedir. Sin ellas, todas |
-| `viewParam`, `dateParam` | Cómo se llaman en la dirección. `view` y `date` |
+| `viewParam`, `dateParam` | Cómo se llaman en la dirección. `view` y `date`. Con dos calendarios en la página, cada uno los suyos |
 | `mobileView` | La vista con la que se abre en una pantalla estrecha, si la dirección no dice otra |
 | `action` | La ruta que guarda los cambios. Ver [Cambiar eventos](#cambiar-eventos) |
 | `visit` | Lo demás que admite `router.get` |
@@ -92,7 +92,7 @@ Si cambias `firstDay`, `hiddenDays`, `fixedWeeks` o `weekNumbers`, pon lo mismo 
 | `canMove`, `canResize` | Si se puede cambiar este, digan lo que digan las reglas |
 | `overlap` | `false`: no admite otro encima |
 | `groupId` | Los del mismo grupo se pueden solapar entre sí |
-| `conflictsWith` | Las claves de los que se le solapan. Lo pone Rust |
+| `conflictsWith`, `conflictCount` | Las claves de los primeros que se le solapan, y cuántos son si no van todos. Los pone Rust con `Calendar::highlight_conflicts()` |
 | `meta` | Lo que quieras; llega al slot y a `event-click` |
 
 Uno que no se entiende se salta, con un aviso en desarrollo.
@@ -101,7 +101,7 @@ Uno que no se entiende se salta, con un aviso en desarrollo.
 
 `{ id, title, group, color, order, parentId, businessHours, meta }`. Las vistas por recurso y los cronogramas solo se ofrecen si hay alguno. `group` los junta en grupos que se pliegan y `parentId` los sangra.
 
-Con más de 100 filas (`virtualizeAfter`), el cronograma solo pinta las que se ven.
+Cada ranura del cronograma mide como poco lo que ocupa su rótulo. Con más de 100 filas (`virtualizeAfter`), el cronograma solo pinta las que se ven.
 
 ## Cambiar eventos
 
@@ -183,7 +183,7 @@ En una fecha de una serie se pregunta antes si el cambio es para esa, para las s
 | `maxEvents`, `maxEventRows` | — | Por día, en el mes. El resto va en «+N más» |
 | `fixedWeeks`, `showNonCurrentDates` | `true` | Siempre seis semanas; eventos en los días de relleno |
 | `slotMinutes` | `30` | |
-| `slotMinTime`, `slotMaxTime` | `00:00`, `24:00` | Puede pasar de las 24: `26:00` |
+| `slotMinTime`, `slotMaxTime` | `00:00`, `24:00` | Puede pasar de las 24: `26:00`. En Rust, `ViewOptions::overflow` con esos segundos de más |
 | `scrollTime` | `08:00` | Dónde se abre si no se ve la hora actual |
 | `eventMinMinutes`, `eventShortMinutes` | `15`, `30` | Lo que ocupa como poco; hasta cuándo va en una línea |
 | `nextDayThreshold` | `00:00` | Lo que acaba antes de esta hora no ocupa el día siguiente |
@@ -195,7 +195,9 @@ En una fecha de una serie se pregunta antes si el cambio es para esa, para las s
 | `eventOrder` | `start,-duration,allDay,title` | Un campo desconocido se busca en `meta` |
 | `eventOrderStrict` | `false` | |
 | `nowIndicator` | `true` | |
-| `highlightConflicts` | `false` | Marca los que se solapan |
+| `highlightConflicts` | `false` | Marca los que llevan `conflictsWith` |
+
+Los nombres de meses y días salen de `Intl`, y en algunos idiomas cambian de un navegador a otro («Sept», «Sep»). Vue lo corrige al cargar.
 
 Para toda la aplicación, con la misma forma y los textos que quieras cambiar:
 
@@ -206,7 +208,7 @@ app.use(createKoreCalendar({ hiddenDays: [0], messages: { today: 'Ahora' } }));
 ## Eventos y slots
 
 - `event-click` (evento, nativo): solo si lo escuchas se pueden pulsar los eventos, también con Intro y Espacio. Los que llevan `url` navegan.
-- `range-change` (`{ view, date, start, end }`).
+- `range-change` (`{ view, date, start, end }`): los días que hay que pedir. Con `slotMaxTime` pasadas las 24:00 incluye el siguiente.
 - `update:events`, `change` (ya guardado) y `action-error` (error, cambio).
 - `select` (`{ start, end, allDay, resourceId }`): se ha elegido un hueco.
 - Slot `event`: `{ event, time, look }`. `look` es `bar`, `dot`, `timed` o `list`.

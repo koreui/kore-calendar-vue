@@ -1,7 +1,7 @@
 /** `KoreCalendar` con el servidor: cambiar de vista o de fecha es una visita de Inertia y queda en la dirección. */
 import { visitAsync } from '@kore-ui/vue/inertia';
 import { router, usePage } from '@inertiajs/vue3';
-import { computed, onMounted, reactive, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, shallowRef } from 'vue';
 import type { KoreCalendarEvent } from '../data/events';
 import type { KoreCalendarResource } from '../data/resources';
 import type { KoreCalendarChange } from '../interaction/changes';
@@ -19,10 +19,12 @@ export interface KoreCalendarPage<Meta = unknown> {
     resources?: readonly KoreCalendarResource[];
     businessHours?: KoreBusinessHours;
     rules?: KoreCalendarRules;
+    highlightConflicts?: boolean;
     truncated?: boolean;
 }
 
 type VisitOptions = NonNullable<Parameters<typeof router.get>[2]>;
+type Visit = Parameters<NonNullable<VisitOptions['onFinish']>>[0];
 
 export interface KoreCalendarVisitOptions {
     /** Las props que hay que volver a pedir: `['calendario']`. Sin ellas, todas. */
@@ -34,7 +36,7 @@ export interface KoreCalendarVisitOptions {
     /** La vista con la que se abre en una pantalla estrecha, si la dirección no dice otra. */
     mobileView?: KoreCalendarView;
     /** Lo demás que admite `router.get`. */
-    visit?: Omit<VisitOptions, 'only' | 'onStart' | 'onSuccess' | 'onError' | 'onFinish'>;
+    visit?: Omit<VisitOptions, 'only' | 'replace' | 'onStart' | 'onSuccess' | 'onError' | 'onFinish' | 'onCancelToken'>;
 }
 
 export type KoreCalendarVisit<Meta = unknown> = KoreCalendarPage<Meta> & {
@@ -56,9 +58,39 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
     const wanted = shallowRef<{ view?: KoreCalendarView; date?: string } | null>(null);
     let last = 0;
     let isQueued = false;
+    let cancel: (() => void) | undefined;
+    /** La página que se está pidiendo, sea de este calendario, de otro o de un enlace. */
+    let target: Visit | null = null;
+    let isInterrupted = false;
     // `KoreCalendar` pide su vista de móvil al montarse, antes que quien lo contiene.
     let isMounted = false;
-    onMounted(() => (isMounted = true));
+    let isAlive = true;
+
+    const stops: (() => void)[] = [];
+    const isMain = (visit: Visit): boolean => !visit.async && !visit.prefetch;
+    onMounted(() => {
+        isMounted = true;
+        stops.push(
+            router.on('start', ({ detail: { visit } }) => {
+                if (isMain(visit as Visit)) target = visit.method === 'get' ? (visit as Visit) : null;
+            }),
+            router.on('finish', ({ detail: { visit } }) => {
+                if (!isMain(visit as Visit)) return;
+                target = null;
+                // La que ocupó el sitio de la nuestra ya ha llegado.
+                if (isInterrupted && !(visit as Visit).interrupted) settle();
+            }),
+        );
+    });
+    onBeforeUnmount(() => {
+        isAlive = false;
+        stops.forEach((stop) => stop());
+    });
+
+    function settle(): void {
+        isInterrupted = false;
+        wanted.value = null;
+    }
 
     function go(patch: { view?: KoreCalendarView; date?: string }): void {
         wanted.value = { ...wanted.value, ...patch };
@@ -68,20 +100,38 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
         // La vista y la fecha a la vez son una sola visita.
         queueMicrotask(() => {
             isQueued = false;
+            // Un enlace que se acaba de pulsar manda más.
+            if (!isAlive || (target && target.url.pathname !== page.url.split(/[?#]/)[0])) return settle();
             const visit = ++last;
-            const { view, date } = { ...source(), ...wanted.value };
-            const url = new URL(page.url, location.origin);
+            const { view, date } = shown.value;
+            // Otro calendario de la página puede estar a la espera: esta visita lo cancela, así que pide lo de los dos.
+            const url = new URL(target ? target.url.href : page.url, location.origin);
             url.searchParams.set(viewParam, view);
             url.searchParams.set(dateParam, date.slice(0, 10));
-            const settle = (): void => void (visit === last && (wanted.value = null));
-            visitAsync((callbacks) => router.get(url.pathname + url.search + url.hash, {}, {
+            const only = options.only && !(target && !target.only.length) ? [...new Set([...options.only, ...(target?.only ?? [])])] : undefined;
+            // Las asíncronas no se cancelan entre sí, y la más lenta pisaría a la última.
+            if (options.visit?.async) cancel?.();
+            // Una visita que un `before` impide no llama a nada, ni a `onFinish`.
+            const before: Event[] = [];
+            const onBefore = (event: Event): void => void before.push(event);
+            document.addEventListener('inertia:before', onBefore);
+            router.get(url.pathname + url.search + url.hash, {}, {
                 preserveState: true,
                 preserveScroll: true,
-                replace,
                 ...options.visit,
-                ...(options.only ? { only: options.only } : {}),
-                ...callbacks,
-            })).then(settle, settle);
+                ...(only ? { only } : {}),
+                // Si se cancela una visita que iba a dejar su paso en el historial, lo deja esta.
+                replace: replace && !(target && !target.replace),
+                onCancelToken: (token) => (cancel = token.cancel),
+                onFinish: (done) => {
+                    if (visit !== last) return;
+                    cancel = undefined;
+                    if (done.interrupted) isInterrupted = true;
+                    else settle();
+                },
+            });
+            document.removeEventListener('inertia:before', onBefore);
+            if (!before.some((event) => !event.defaultPrevented) && visit === last) settle();
         });
     }
 
@@ -112,6 +162,7 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
         resources: pick('resources'),
         businessHours: pick('businessHours'),
         rules: pick('rules'),
+        highlightConflicts: pick('highlightConflicts'),
         truncated: pick('truncated'),
         action: options.action ? save : undefined,
         loading: computed(() => wanted.value !== null),

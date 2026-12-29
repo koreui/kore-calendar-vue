@@ -32,8 +32,10 @@ export interface KoreCalendarEvent<Meta = unknown> {
     recurring?: boolean;
     /** La serie de la que salió, si es una fecha modificada: no choca con sus hermanas. */
     seriesId?: string | number | null;
-    /** Las claves de los eventos con los que choca. */
+    /** Las claves de los eventos con los que choca, o de los primeros. */
     conflictsWith?: readonly string[];
+    /** Con cuántos choca, si en `conflictsWith` no van todos. */
+    conflictCount?: number;
     meta?: Meta;
 }
 

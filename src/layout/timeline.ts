@@ -2,7 +2,7 @@ import { placeable, type CalendarItem } from '../data/events';
 import type { EventCompare } from '../data/order';
 import { byResource, type ResourceNode } from '../data/resources';
 import { gapsOf, openIntervals, opensOn, type HoursBlock } from '../time/hours';
-import { DAY, secondsOfDay, type Marker } from '../time/marker';
+import { DAY, MINUTE, secondsOfDay, type Marker } from '../time/marker';
 import { eachDay, intersect, type DateRange } from '../time/range';
 import type { ViewRange } from '../time/view';
 import { buildLevels } from './placement';
@@ -48,7 +48,8 @@ export interface TimelineOptions {
 }
 
 export function layoutTimeline(range: ViewRange, items: readonly CalendarItem[], now: Marker, options: TimelineOptions): TimelineLayout {
-    const { resources, slotSeconds = 3600, hours = [] } = options;
+    const { resources, hours = [] } = options;
+    const slotSeconds = options.slotSeconds! >= MINUTE ? options.slotSeconds! : 3600;
     const axis = range.render;
     const total = axis.end - axis.start;
     const percent = (seconds: number) => (seconds / total) * 100;
@@ -56,7 +57,7 @@ export function layoutTimeline(range: ViewRange, items: readonly CalendarItem[],
     const own = byResource(shown);
 
     const slots: TimelineLayout['slots'] = [];
-    for (let at = axis.start; at < axis.end; at += Math.max(1, slotSeconds)) {
+    for (let at = axis.start; at < axis.end; at += slotSeconds) {
         slots.push({ at, left: percent(at - axis.start), isDayStart: secondsOfDay(at) === 0 });
     }
 

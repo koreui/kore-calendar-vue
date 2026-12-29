@@ -62,6 +62,12 @@ const { active, onKeydown, onFocusin } = useRovingCells(root, () => ({
     home: Math.max(0, columns.value.findIndex((column) => column.isToday)),
 }));
 
+/** La primera ranura de cada hora: si se empieza a las 8:15, son las 8:15, las 9:15… */
+const startsHour = (i: number): boolean => {
+    const { slots } = props.layout;
+    return i === 0 || Math.floor(slots[i]!.time / HOUR) !== Math.floor(slots[i - 1]!.time / HOUR);
+};
+
 useInitialScroll(root, (el) => {
     const now = columns.value.find((column) => column.now !== null)?.now;
     const axis = props.slotMax - props.slotMin;
@@ -82,96 +88,99 @@ useInitialScroll(root, (el) => {
         @keydown="onKeydown"
         @focusin="onFocusin"
     >
-        <div data-kore-head class="sticky top-0 z-30 w-max min-w-full bg-kore-surface">
-            <div role="rowgroup" class="border-b border-kore-border">
-                <div v-if="hasResources" role="row" class="grid min-w-(--kc-min)" :style="template">
-                    <div role="columnheader" aria-hidden="true" class="sticky start-0 z-[26] bg-kore-surface" />
-                    <div
-                        v-for="group in groups"
-                        :key="group.key"
-                        role="columnheader"
-                        class="flex min-w-0 border-s border-kore-border px-2 py-1.5 text-sm font-medium"
-                        :class="group.span === 1 && 'justify-center'"
-                        :style="{ gridColumn: `span ${group.span}` }"
-                    >
-                        <span class="kore-calendar-sticky-label truncate">{{ calendar.settings.datesAboveResources ? calendar.formatter.format(group.column.date, 'dayHeader') : group.column.resource?.resource.title }}</span>
-                    </div>
-                </div>
-                <div role="row" class="grid min-w-(--kc-min)" :style="template">
-                    <div role="columnheader" aria-hidden="true" class="sticky start-0 z-[26] bg-kore-surface" />
-                    <div
-                        v-for="(column, i) in columns"
-                        :key="i"
-                        role="columnheader"
-                        :data-kore-calendar-cell="i"
-                        :tabindex="i === active ? 0 : -1"
-                        :aria-current="column.isToday ? 'date' : undefined"
-                        :aria-describedby="calendar.isCreatable ? calendar.createHelpId : undefined"
-                        class="kore-calendar-hit truncate border-s border-kore-border px-2 py-1.5 text-center text-xs kore-calendar-focus"
-                        :class="column.isToday ? 'font-semibold text-kore-primary-text' : 'text-kore-muted-fg'"
-                    >
-                        <span class="sr-only">{{ calendar.formatter.format(column.date, 'dayLong') }}{{ column.resource ? `, ${column.resource.resource.title}` : '' }}</span>
-                        <span aria-hidden="true">{{ labelOf(column) }}</span>
-                    </div>
-                </div>
-            </div>
-            <div role="rowgroup" class="border-b border-kore-border">
-                <div role="row" class="grid min-w-(--kc-min)" :style="template">
-                    <div role="rowheader" class="sticky start-0 z-[26] whitespace-nowrap bg-kore-surface px-1 py-1 text-end text-[10px] leading-tight text-kore-muted-fg">{{ text('all_day') }}</div>
-                    <div
-                        v-for="(column, i) in columns"
-                        :key="i"
-                        role="cell"
-                        v-bind="calendar.isInteractive ? laneAttrs(lanes[i]!.day) : {}"
-                        :data-kore-lane-cell="calendar.isCreatable ? i : undefined"
-                        class="relative min-w-0 border-s border-kore-border py-0.5"
-                        :class="column.isToday && 'kore-calendar-day-today'"
-                    >
-                        <ul class="kore-calendar-month-events" :style="{ '--kc-rows': layout.allDay.rowCount }">
-                            <template v-for="slice in layout.allDay.slices" :key="slice.key">
-                                <li v-if="slice.start === i" class="kore-calendar-month-slot z-10" :style="{ '--kc-row': slice.row, '--kc-span': slice.end - slice.start }">
-                                    <CalendarEvent :item="slice.item" :is-start="slice.isStart" :is-end="slice.isEnd" class="h-full" />
-                                </li>
-                            </template>
-                        </ul>
-                        <CalendarPreview v-if="calendar.isInteractive" :lane="lanes[i]!.day" />
-                        <CalendarMore v-if="layout.allDay.cells[i]?.hidden.length" :date="column.date" :count="layout.allDay.cells[i]!.hidden.length" :items="layout.allDay.cells[i]!.all" />
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div ref="body" role="rowgroup">
-            <div role="row" class="grid min-w-(--kc-min)" :style="template">
-                <div data-kore-gutter role="rowheader" aria-hidden="true" class="sticky start-0 z-[26] bg-kore-surface">
-                    <div v-for="(slot, i) in layout.slots" :key="slot.time" class="h-(--kore-calendar-slot-height) pe-2 text-end text-[11px] leading-none tabular-nums text-kore-muted-fg">
-                        <span v-if="slot.time % HOUR === 0" class="relative" :class="i > 0 ? '-top-1.5' : 'top-0.5'">{{ calendar.formatter.time(slot.time) }}</span>
-                    </div>
-                </div>
-                <div v-for="(column, i) in columns" :key="i" role="cell" v-bind="calendar.isInteractive ? laneAttrs(lanes[i]!.time) : {}" class="relative border-s border-kore-border" :class="column.isToday && 'kore-calendar-day-today'">
-                    <div aria-hidden="true" class="kore-calendar-slots" />
-                    <div v-for="closed in column.closed" :key="closed.top" aria-hidden="true" class="kore-calendar-non-business kore-calendar-non-business-v" :style="{ '--kc-top': closed.top, '--kc-height': closed.height }" />
-                    <div
-                        v-for="band in backgroundsIn(backgrounds, { start: column.date + slotMin, end: column.date + slotMax }, column.resource?.id)"
-                        :key="band.key"
-                        class="kore-calendar-background inset-x-0 overflow-hidden px-1.5 py-0.5 text-xs text-kore-muted-fg"
-                        :style="[{ top: `${band.from}%`, height: `${band.size}%` }, colorOf(band.item)]"
-                    >{{ band.item.event.title }}</div>
-                    <ul class="absolute inset-0 mx-0.5">
-                        <li
-                            v-for="event in column.events"
-                            :key="event.key"
-                            class="kore-calendar-timed"
-                            :data-margin-end="event.isCovered ? '' : undefined"
-                            :style="{ '--kc-top': event.top, '--kc-height': event.height, '--kc-left': event.left, '--kc-right': event.right, '--kc-z': event.depth + 1 }"
+        <!-- Cabecera y cuerpo, en la misma caja: si cada una midiera lo suyo, un nombre largo las descuadraría. -->
+        <div class="min-w-(--kc-min)">
+            <div data-kore-head class="sticky top-0 z-30 bg-kore-surface">
+                <div role="rowgroup" class="border-b border-kore-border">
+                    <div v-if="hasResources" role="row" class="grid" :style="template">
+                        <div role="columnheader" aria-hidden="true" class="sticky start-0 z-[26] bg-kore-surface" />
+                        <div
+                            v-for="group in groups"
+                            :key="group.key"
+                            role="columnheader"
+                            class="flex min-w-0 border-s border-kore-border px-2 py-1.5 text-sm font-medium"
+                            :class="group.span === 1 && 'justify-center'"
+                            :style="{ gridColumn: `span ${group.span}` }"
                         >
-                            <CalendarEvent :item="event.item" look="timed" :short="event.isShort" :is-start="event.isStart" :is-end="event.isEnd" />
-                        </li>
-                        <li v-for="more in column.more" :key="more.key" class="kore-calendar-timed" :style="{ '--kc-top': more.top, '--kc-height': more.height, '--kc-left': 70, '--kc-right': 0, '--kc-z': 20 }">
-                            <CalendarMore :date="column.date" :count="more.items.length" :items="more.items" />
-                        </li>
-                    </ul>
-                    <CalendarPreview v-if="calendar.isInteractive" :lane="lanes[i]!.time" />
-                    <div v-if="calendar.settings.nowIndicator && column.now !== null" class="kore-calendar-now" :style="{ '--kc-top': column.now }" aria-hidden="true" />
+                            <span class="kore-calendar-sticky-label truncate">{{ calendar.settings.datesAboveResources ? calendar.formatter.format(group.column.date, 'dayHeader') : group.column.resource?.resource.title }}</span>
+                        </div>
+                    </div>
+                    <div role="row" class="grid" :style="template">
+                        <div role="columnheader" aria-hidden="true" class="sticky start-0 z-[26] bg-kore-surface" />
+                        <div
+                            v-for="(column, i) in columns"
+                            :key="i"
+                            role="columnheader"
+                            :data-kore-calendar-cell="i"
+                            :tabindex="i === active ? 0 : -1"
+                            :aria-current="column.isToday ? 'date' : undefined"
+                            :aria-describedby="calendar.isCreatable ? calendar.createHelpId : undefined"
+                            class="kore-calendar-hit truncate border-s border-kore-border px-2 py-1.5 text-center text-xs kore-calendar-focus"
+                            :class="column.isToday ? 'font-semibold text-kore-primary-text' : 'text-kore-muted-fg'"
+                        >
+                            <span class="sr-only">{{ calendar.formatter.format(column.date, 'dayLong') }}{{ column.resource ? `, ${column.resource.resource.title}` : '' }}</span>
+                            <span aria-hidden="true">{{ labelOf(column) }}</span>
+                        </div>
+                    </div>
+                </div>
+                <div role="rowgroup" class="border-b border-kore-border">
+                    <div role="row" class="grid" :style="template">
+                        <div role="rowheader" class="sticky start-0 z-[26] whitespace-nowrap bg-kore-surface px-1 py-1 text-end text-[10px] leading-tight text-kore-muted-fg">{{ text('all_day') }}</div>
+                        <div
+                            v-for="(column, i) in columns"
+                            :key="i"
+                            role="cell"
+                            v-bind="calendar.isInteractive ? laneAttrs(lanes[i]!.day) : {}"
+                            :data-kore-lane-cell="calendar.isCreatable ? i : undefined"
+                            class="relative min-w-0 border-s border-kore-border py-0.5"
+                            :class="column.isToday && 'kore-calendar-day-today'"
+                        >
+                            <ul class="kore-calendar-month-events" :style="{ '--kc-rows': layout.allDay.rowCount }">
+                                <template v-for="slice in layout.allDay.slices" :key="slice.key">
+                                    <li v-if="slice.start === i" class="kore-calendar-month-slot z-10" :style="{ '--kc-row': slice.row, '--kc-span': slice.end - slice.start }">
+                                        <CalendarEvent :item="slice.item" :is-start="slice.isStart" :is-end="slice.isEnd" class="h-full" />
+                                    </li>
+                                </template>
+                            </ul>
+                            <CalendarPreview v-if="calendar.isInteractive" :lane="lanes[i]!.day" />
+                            <CalendarMore v-if="layout.allDay.cells[i]?.hidden.length" :date="column.date" :count="layout.allDay.cells[i]!.hidden.length" :items="layout.allDay.cells[i]!.all" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div ref="body" role="rowgroup">
+                <div role="row" class="grid" :style="template">
+                    <div data-kore-gutter role="rowheader" aria-hidden="true" class="sticky start-0 z-[26] bg-kore-surface">
+                        <div v-for="(slot, i) in layout.slots" :key="slot.time" class="h-(--kore-calendar-slot-height) pe-2 text-end text-[11px] leading-none tabular-nums text-kore-muted-fg">
+                            <span v-if="startsHour(i)" class="relative" :class="i > 0 ? '-top-1.5' : 'top-0.5'">{{ calendar.formatter.time(slot.time) }}</span>
+                        </div>
+                    </div>
+                    <div v-for="(column, i) in columns" :key="i" role="cell" v-bind="calendar.isInteractive ? laneAttrs(lanes[i]!.time) : {}" class="relative border-s border-kore-border" :class="column.isToday && 'kore-calendar-day-today'">
+                        <div aria-hidden="true" class="kore-calendar-slots" />
+                        <div v-for="closed in column.closed" :key="closed.top" aria-hidden="true" class="kore-calendar-non-business kore-calendar-non-business-v" :style="{ '--kc-top': closed.top, '--kc-height': closed.height }" />
+                        <div
+                            v-for="band in backgroundsIn(backgrounds, { start: column.date + slotMin, end: column.date + slotMax }, column.resource?.id)"
+                            :key="band.key"
+                            class="kore-calendar-background inset-x-0 overflow-hidden px-1.5 py-0.5 text-xs text-kore-muted-fg"
+                            :style="[{ top: `${band.from}%`, height: `${band.size}%` }, colorOf(band.item)]"
+                        >{{ band.item.event.title }}</div>
+                        <ul class="absolute inset-0 isolate mx-0.5">
+                            <li
+                                v-for="event in column.events"
+                                :key="event.key"
+                                class="kore-calendar-timed"
+                                :data-margin-end="event.isCovered ? '' : undefined"
+                                :style="{ '--kc-top': event.top, '--kc-height': event.height, '--kc-left': event.left, '--kc-right': event.right, '--kc-z': event.depth + 1 }"
+                            >
+                                <CalendarEvent :item="event.item" look="timed" :short="event.isShort" :is-start="event.isStart" :is-end="event.isEnd" />
+                            </li>
+                            <li v-for="more in column.more" :key="more.key" class="kore-calendar-timed" :style="{ '--kc-top': more.top, '--kc-height': more.height, '--kc-left': 70, '--kc-right': 0, '--kc-z': 20 }">
+                                <CalendarMore :date="column.date" :count="more.items.length" :items="more.items" />
+                            </li>
+                        </ul>
+                        <CalendarPreview v-if="calendar.isInteractive" :lane="lanes[i]!.time" />
+                        <div v-if="calendar.settings.nowIndicator && column.now !== null" class="kore-calendar-now" :style="{ '--kc-top': column.now }" aria-hidden="true" />
+                    </div>
                 </div>
             </div>
         </div>

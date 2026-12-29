@@ -186,7 +186,7 @@ describe('con horas', () => {
 describe('agenda', () => {
     it('dice qué parte del evento cae en cada día', () => {
         montar({ view: 'list', events: [{ id: 1, title: 'Guardia', start: '2026-10-12 22:00', end: '2026-10-14 06:00' }] });
-        expect(wrapper!.findAll('ul ul li').map((l) => l.text())).toEqual(['22:00 – 24:00Guardia', 'Todo el díaGuardia', '00:00 – 6:00Guardia']);
+        expect(wrapper!.findAll('ul ul li').map((l) => l.text())).toEqual(['22:00 – 0:00Guardia', 'Todo el díaGuardia', '0:00 – 6:00Guardia']);
     });
 
     it('vacía lo dice, y mientras carga dice que carga', async () => {

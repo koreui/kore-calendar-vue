@@ -5,6 +5,7 @@ import { TriangleAlert } from '@lucide/vue';
 import { safeUrl } from '../color';
 import { useCalendarContext } from '../composables/calendar-context';
 import type { ListEntry, ListLayout } from '../layout/list';
+import { startOfDay } from '../time/marker';
 
 defineProps<{ layout: ListLayout; title: string; loading: boolean }>();
 defineSlots<{ empty?(): unknown }>();
@@ -16,8 +17,8 @@ const linkTag = useLinkTag();
 function timeOf({ item, part }: ListEntry): string {
     switch (part) {
         case 'single': return calendar.formatter.timeRange(item.start, item.end);
-        case 'start': return `${calendar.formatter.time(item.start)} – 24:00`;
-        case 'end': return `00:00 – ${calendar.formatter.time(item.end)}`;
+        case 'start': return calendar.formatter.timeRange(item.start, startOfDay(item.end));
+        case 'end': return calendar.formatter.timeRange(startOfDay(item.end), item.end);
         default: return text('all_day');
     }
 }

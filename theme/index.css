@@ -58,6 +58,12 @@
     border-end-end-radius: 0;
 }
 
+.kore-calendar-scroll [data-kore-event] {
+    /* Al llegar con el tabulador, que no quede debajo de la cabecera ni de la primera columna. */
+    scroll-margin-block: 7rem 1rem;
+    scroll-margin-inline: 8rem 1rem;
+}
+
 .kore-calendar-dot {
     background: var(--kore-event, var(--kore-primary));
 }

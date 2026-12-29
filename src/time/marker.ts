@@ -23,9 +23,9 @@ export function markerOf(year: number, month: number, day: number, hour = 0, min
     return date.getTime() / 1000;
 }
 
-/** `2026-10-12` o `2026-10-12 09:00[:00]`. Con zona, o si no existe, da `null`. */
-export function parseMarker(text: string): Marker | null {
-    const match = PATTERN.exec(text.trim());
+/** `2026-10-12` o `2026-10-12 09:00[:00]`. Con zona, si no existe o si no es texto, da `null`. */
+export function parseMarker(text: unknown): Marker | null {
+    const match = typeof text === 'string' ? PATTERN.exec(text.trim()) : null;
     if (!match) return null;
     const [year, month, day, hour, minute, second] = match.slice(1).map((part) => Number(part ?? 0)) as [number, number, number, number, number, number];
     if (hour > 23 || minute > 59 || second > 59) return null;

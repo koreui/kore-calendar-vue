@@ -1,5 +1,5 @@
 /** Qué filas se pintan: con cientos de recursos, solo las que se ven y una pantalla más a cada lado. */
-import { computed, onBeforeUnmount, onMounted, shallowRef, type Ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, shallowRef, watch, type Ref } from 'vue';
 
 /** Sin medir todavía, como en el servidor. */
 const FIRST_ROWS = 40;
@@ -47,6 +47,8 @@ export function useRowWindow(scroller: Readonly<Ref<HTMLElement | null>>, height
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(measure);
     };
+    // Hasta ahora no hacía falta saber por dónde iba el desplazamiento.
+    watch(isActive, measure, { flush: 'post' });
     onMounted(() => {
         measure();
         if (typeof ResizeObserver === 'undefined' || !scroller.value) return;
