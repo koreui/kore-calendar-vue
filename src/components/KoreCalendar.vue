@@ -179,7 +179,7 @@ function announce(message: string): void {
     announcement.value = '';
     void nextTick(() => (announcement.value = message));
 }
-const asking = shallowRef<{ title: string; question: string; choose: (scope: KoreCalendarScope | null) => void } | null>(null);
+const asking = shallowRef<{ title: string; question: string; choose: (scope: KoreCalendarScope | null) => void; returnFocus: () => HTMLElement | null | undefined } | null>(null);
 const root = useTemplateRef<HTMLElement>('root');
 const timeline = useTemplateRef<InstanceType<typeof CalendarTimeline>>('timeline');
 const id = useId();
@@ -191,12 +191,20 @@ const { items, commit, submit, remove, isSaving, reasonOf, refuse, describe, wri
     action: () => props.action as ((change: KoreCalendarChange) => unknown) | undefined,
     isUndoable: () => props.undoable,
     askScope: (item, type) => new Promise((resolve) => {
+        const opener = document.activeElement;
+        const isLoose = (): boolean => !opener?.isConnected || opener === document.body;
         asking.value = {
+            // Al arrastrar con el ratón no había foco al que volver.
+            returnFocus: () => (isLoose() ? (elementOf(item) ?? firstStop()) : undefined),
             title: text(`scope_${type}`),
             question: text('scope_question', { title: titleOf(item) }),
             choose(scope) {
                 asking.value = null;
                 resolve(scope);
+                // «Solo este» pone otro evento en su lugar, y el que acaba de recibir el foco se va.
+                if (isLoose()) for (const delay of [50, 400]) setTimeout(() => {
+                    if (document.activeElement === document.body) (elementOf(item) ?? firstStop())?.focus({ preventScroll: true });
+                }, delay);
             },
         };
     }),
@@ -341,15 +349,18 @@ const formCan = computed(() => {
     const isMovable = !item || canMove(item, rules.value);
     return { move: isMovable, resize: !item || canResize(item, rules.value), resource: isMovable && (!item || rules.value.resourceEditable) };
 });
+const elementOf = (item: CalendarItem): HTMLElement | null | undefined =>
+    root.value?.querySelector<HTMLElement>(`[data-kore-event="${CSS.escape(item.key)}"], [data-kore-event-id="${CSS.escape(String(item.event.id))}"]`);
+const firstStop = (): HTMLElement | null | undefined => root.value?.querySelector<HTMLElement>('[data-kore-calendar-cell][tabindex="0"], button:not([disabled])');
 function returnFocus(): HTMLElement | null | undefined {
     const item = editing.value?.item;
-    const own = item && root.value?.querySelector<HTMLElement>(`[data-kore-event="${CSS.escape(item.key)}"], [data-kore-event-id="${CSS.escape(String(item.event.id))}"]`);
+    const own = item && elementOf(item);
     if (own) return own;
     const { opener, opened } = editing.value ?? {};
     if (opener?.isConnected && opener !== document.body) return undefined;
     // Ya no está, o se eligió un hueco con el ratón: su día, o el calendario.
     return root.value?.querySelector<HTMLElement>(`[data-kore-calendar-day="${startOfDay(opened?.start ?? 0)}"]`)
-        ?? root.value?.querySelector<HTMLElement>('[data-kore-calendar-cell][tabindex="0"], button:not([disabled])');
+        ?? firstStop();
 }
 
 function openEvent(item: CalendarItem, native: Event): void {
@@ -430,6 +441,10 @@ function onKeydown(event: KeyboardEvent): void {
     if (!act) return;
     event.preventDefault();
     act();
+    // El evento que tenía el foco era del periodo de antes; sin foco dentro, la tecla siguiente no llegaría aquí.
+    void nextTick(() => {
+        if (document.activeElement === document.body) (root.value?.querySelector<HTMLElement>('[data-kore-calendar-cell][tabindex="0"]') ?? firstStop())?.focus({ preventScroll: true });
+    });
 }
 
 const listeners = {
@@ -481,6 +496,6 @@ defineExpose({ previous, next, today, create, edit });
         >
             <template v-if="$slots.form" #default="{ meta }"><slot name="form" :meta :event="(editing.item?.event as KoreCalendarEvent<Meta> | undefined) ?? null" /></template>
         </CalendarForm>
-        <CalendarScope v-if="asking" :title="asking.title" :question="asking.question" @choose="asking.choose" />
+        <CalendarScope v-if="asking" :title="asking.title" :question="asking.question" :return-focus="asking.returnFocus" @choose="asking.choose" />
     </div>
 </template>

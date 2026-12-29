@@ -5,7 +5,7 @@ import { ref } from 'vue';
 import { useCalendarContext } from '../composables/calendar-context';
 import type { KoreCalendarScope } from '../interaction/changes';
 
-defineProps<{ title: string; question: string }>();
+defineProps<{ title: string; question: string; returnFocus: () => HTMLElement | null | undefined }>();
 const emit = defineEmits<{ choose: [scope: KoreCalendarScope | null] }>();
 
 const { text } = useCalendarContext();
@@ -19,7 +19,7 @@ function close(scope: KoreCalendarScope | null): void {
 </script>
 
 <template>
-    <KoreModal :open="isOpen" :title :description="question" size="sm" @update:open="(open) => open || close(null)">
+    <KoreModal :open="isOpen" :title :description="question" size="sm" :return-focus="returnFocus" @update:open="(open) => open || close(null)">
         <div class="grid gap-2">
             <KoreButton v-for="scope in scopes" :key="scope" variant="outline" color="secondary" class="w-full justify-start" :autofocus="scope === 'this'" :label="text(`scope_${scope}`)" @click="close(scope)" />
         </div>

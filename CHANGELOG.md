@@ -14,4 +14,5 @@
 - Con el teclado, un evento sin recurso vuelve a pasar al día siguiente aunque no haya sala a la que llevarlo.
 - Quitar el día completo en el formulario respeta `startEditable: false`, como ya hacía al moverlo.
 - `useCalendarVisit()` respeta el `onNetworkError` que se le pase en `visit`.
+- Re Pág y Av Pág desde un evento conservan el foco, y se pueden repetir. También al contestar a cuáles alcanza el cambio de un evento que se repite arrastrado con el ratón.
 - Requisitos: Vue 3.5.19, Tailwind CSS 4.1 y, si se usa, Inertia 3.3.
