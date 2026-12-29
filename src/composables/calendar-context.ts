@@ -16,8 +16,8 @@ export interface CalendarContext {
     resourceColor(resource: KoreCalendarResource): Record<string, string> | undefined;
     /** Con qué choca, dicho con palabras. `null` si no choca o no se marcan. */
     conflictLabel(item: CalendarItem): string | null;
-    /** Alguien escucha `event-click`. */
-    readonly isClickable: boolean;
+    /** Alguien escucha `event-click`, o se abre su formulario. */
+    isClickable(item: CalendarItem): boolean;
     click(item: CalendarItem, native: Event): void;
     /** Se puede cambiar o crear algo: las vistas dicen dónde se suelta cada cosa. */
     readonly isInteractive: boolean;

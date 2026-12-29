@@ -25,7 +25,7 @@ const start = computed(() => calendar.formatter.time(props.item.start));
 const time = computed(() => (props.item.allDay ? '' : calendar.formatter.timeRange(props.item.start, props.item.end)));
 const conflict = computed(() => calendar.conflictLabel(props.item));
 const href = computed(() => safeUrl(props.item.event.url));
-const isClickable = computed(() => calendar.isClickable && !href.value);
+const isClickable = computed(() => calendar.isClickable(props.item) && !href.value);
 const isMovable = computed(() => !props.fixed && calendar.canMove(props.item));
 const isResizable = computed(() => !props.fixed && props.look !== 'dot' && calendar.canResize(props.item));
 const isButton = computed(() => isClickable.value || (isMovable.value && !href.value));
@@ -33,8 +33,9 @@ const isButton = computed(() => isClickable.value || (isMovable.value && !href.v
 function onKeydown(event: KeyboardEvent): void {
     // En uno que se mueve, Espacio lo agarra.
     if (!isClickable.value || (event.key === ' ' && isMovable.value) || event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
-    event.preventDefault();
+    if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
     if (!event.repeat) calendar.click(props.item, event);
+    event.preventDefault();
 }
 </script>
 

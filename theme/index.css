@@ -64,6 +64,10 @@
     scroll-margin-inline: 8rem 1rem;
 }
 
+.kore-calendar-swatch {
+    background: var(--kore-event, var(--kore-surface));
+}
+
 .kore-calendar-dot {
     background: var(--kore-event, var(--kore-primary));
 }

@@ -6,6 +6,11 @@ export interface KoreCalendarSelection {
     allDay: boolean;
     resourceId: string | number | null;
 }
+
+export interface KoreCalendarFormOptions {
+    /** Un campo para que se repita. Las fechas las calcula el servidor. */
+    repeat?: boolean;
+}
 </script>
 
 <script setup lang="ts" generic="Meta = unknown">
@@ -20,7 +25,8 @@ import { readResources, type KoreCalendarResource } from '../data/resources';
 import { createFormatter } from '../format';
 import { useCalendarChanges, type KoreCalendarChange, type KoreCalendarScope } from '../interaction/changes';
 import { useCalendarGestures } from '../interaction/gestures';
-import { canMove, canResize, checkPlacement, resolveRules, type Board, type KoreCalendarRules } from '../interaction/rules';
+import { startOf, type FormStart } from '../interaction/form';
+import { canEdit, canMove, canResize, checkPlacement, resolveRules, type Board, type KoreCalendarRules } from '../interaction/rules';
 import type { Preview } from '../interaction/lanes';
 import { layoutList } from '../layout/list';
 import { layoutMonth } from '../layout/month';
@@ -28,8 +34,9 @@ import { layoutTimeGrid } from '../layout/time-grid';
 import { layoutTimeline } from '../layout/timeline';
 import { replaceText } from '../text';
 import { parseHours, parseTime, type KoreBusinessHours } from '../time/hours';
-import { DAY, formatDate, MINUTE, parseMarker, startOfDay, type Marker } from '../time/marker';
+import { DAY, formatDate, MINUTE, parseMarker, secondsOfDay, startOfDay, type Marker } from '../time/marker';
 import { KORE_CALENDAR_VIEWS, viewRange, type KoreCalendarView } from '../time/view';
+import CalendarForm from './CalendarForm.vue';
 import CalendarList from './CalendarList.vue';
 import CalendarScope from './CalendarScope.vue';
 import CalendarMonth from './CalendarMonth.vue';
@@ -53,6 +60,8 @@ const props = withDefaults(
         toolbar?: boolean;
         /** Qué se puede cambiar. De fábrica, nada. */
         rules?: KoreCalendarRules;
+        /** Pulsar un evento abre su formulario, y elegir un hueco, el de uno nuevo. Lo que se puede lo dice `rules`. */
+        form?: boolean | KoreCalendarFormOptions;
         /** Guarda un cambio. Si falla, el evento vuelve a donde estaba, con el mensaje del error. */
         action?: (change: KoreCalendarChange<Meta>) => unknown;
         /** Ofrece «Deshacer» al mover y al cambiar la duración. */
@@ -97,16 +106,18 @@ defineSlots<{
     toolbar?(props: { title: string; view: KoreCalendarView; views: readonly KoreCalendarView[]; previous: () => void; today: () => void; next: () => void; setView: (view: KoreCalendarView) => void }): unknown;
     actions?(): unknown;
     empty?(): unknown;
+    /** Más campos en el formulario. Lo que se escriba en `meta` llega en el cambio. */
+    form?(props: { meta: Record<string, any>; event: KoreCalendarEvent<Meta> | null }): unknown;
 }>();
 
 const slots = useSlots();
 const instance = getCurrentInstance();
 // Ni los slots ni quién escucha son reactivos, y un `v-if` o un `v-for` los cambia.
 const eventSlot = shallowRef(slots.event);
-const isClickable = shallowRef(false);
+const isListening = shallowRef(false);
 const readOutside = (): void => {
     eventSlot.value = slots.event;
-    isClickable.value = Boolean(instance?.vnode.props?.onEventClick);
+    isListening.value = Boolean(instance?.vnode.props?.onEventClick);
 };
 readOutside();
 onBeforeUpdate(readOutside);
@@ -163,7 +174,7 @@ function announce(message: string): void {
 const asking = shallowRef<{ title: string; question: string; choose: (scope: KoreCalendarScope | null) => void } | null>(null);
 const root = useTemplateRef<HTMLElement>('root');
 const id = useId();
-const { items, commit, isSaving, reasonOf, refuse, describe, write } = useCalendarChanges({
+const { items, commit, submit, remove, isSaving, reasonOf, refuse, describe, write } = useCalendarChanges({
     base: read,
     board,
     context: reactive({ text, formatter }),
@@ -278,6 +289,7 @@ const gestures = useCalendarGestures({
         const rejected = checkPlacement(to, null, board.value);
         if (rejected) return refuse('create_rejected', rejected);
         emit('select', { start: write(start, allDay), end: write(end, allDay), allDay, resourceId: resource === null ? null : byResourceId.value.get(resource)?.resource.id ?? resource });
+        if (props.form) openForm(null, { start, end, allDay, resourceId: resource });
     },
     say(item, state, to, decision) {
         const placement = { ...to, resourceIds: [] };
@@ -292,6 +304,47 @@ const isInteractive = computed(() => view.value !== 'list' && (rules.value.edita
 // En otra vista o en otras fechas, lo que se arrastraba ya no está debajo.
 watch(range, () => gestures.cancel());
 
+/** Cada vez que se abre es otro formulario, con sus datos. */
+const editing = shallowRef<{ key: number; item: CalendarItem | null; opened: FormStart } | null>(null);
+let formCount = 0;
+function openForm(item: CalendarItem | null, opened: FormStart): void {
+    editing.value = { key: ++formCount, item, opened };
+}
+const isEditable = (item: CalendarItem): boolean => Boolean(props.form) && canEdit(item, rules.value);
+const formCan = computed(() => {
+    const item = editing.value?.item;
+    const isMovable = !item || canMove(item, rules.value);
+    return { move: isMovable, resize: !item || canResize(item, rules.value), resource: isMovable && (!item || rules.value.resourceEditable) };
+});
+function returnFocus(): HTMLElement | null | undefined {
+    const item = editing.value?.item;
+    const opener = item && root.value?.querySelector<HTMLElement>(`[data-kore-event="${CSS.escape(item.key)}"], [data-kore-event-id="${CSS.escape(String(item.event.id))}"]`);
+    return opener ?? undefined;
+}
+
+function openEvent(item: CalendarItem, native: Event): void {
+    emit('event-click', item.event as KoreCalendarEvent<Meta>, native);
+    if (isEditable(item) && !native.defaultPrevented && !isSaving(item.key)) openForm(item, startOf(item));
+}
+
+/** Abre el formulario de un evento nuevo. Sin decir cuándo, a la próxima hora, en el día que se ve. */
+function create(at: Partial<KoreCalendarSelection> = {}): void {
+    const { active, date: day } = range.value;
+    const isNow = now.value >= active.start && now.value < active.end;
+    const step = Math.max(rules.value.snap, 30 * MINUTE);
+    const guess = isNow ? startOfDay(now.value) + Math.ceil(secondsOfDay(now.value) / step) * step : day + parseTime(settings.value.scrollTime);
+    const start = (at.start ? parseMarker(at.start) : null) ?? guess;
+    const allDay = at.allDay ?? /^\d{4}-\d{2}-\d{2}$/.test(at.start ?? '');
+    const end = (at.end ? parseMarker(at.end) : null) ?? (allDay ? startOfDay(start) + rules.value.allDayDays * DAY : start + rules.value.timedSeconds);
+    openForm(null, { start: allDay ? startOfDay(start) : start, end, allDay, resourceId: at.resourceId == null ? null : String(at.resourceId) });
+}
+
+/** Abre el formulario de un evento de los que se ven, por su clave o su id. */
+function edit(which: string | number): void {
+    const item = items.value.find(({ key }) => key === String(which)) ?? items.value.find(({ event }) => String(event.id) === String(which));
+    if (item && isEditable(item)) openForm(item, startOf(item));
+}
+
 provide(CALENDAR_CONTEXT, reactive({
     settings,
     formatter,
@@ -299,8 +352,8 @@ provide(CALENDAR_CONTEXT, reactive({
     colorOf: (item: CalendarItem) => styleOf(item.event.color ?? item.resourceIds.map((id) => resourceColors.value.get(id)).find(Boolean)),
     resourceColor: ({ color }: KoreCalendarResource) => styleOf(color),
     conflictLabel,
-    isClickable,
-    click: (item: CalendarItem, native: Event) => emit('event-click', item.event as KoreCalendarEvent<Meta>, native),
+    isClickable: (item: CalendarItem) => isListening.value || isEditable(item),
+    click: openEvent,
     isInteractive,
     isCreatable: computed(() => isInteractive.value && rules.value.creatable),
     snap: computed(() => rules.value.snap),
@@ -352,14 +405,14 @@ const listeners = {
     focusout: gestures.onFocusout,
 };
 
-defineExpose({ previous, next, today });
+defineExpose({ previous, next, today, create, edit });
 </script>
 
 <template>
     <div ref="root" class="kore-calendar isolate w-full space-y-3" :aria-busy="loading || undefined" @keydown="onKeydown" v-on="isInteractive ? listeners : {}">
         <template v-if="toolbar">
             <slot name="toolbar" :title :view :views :previous :today :next :set-view>
-                <CalendarToolbar :title :view :views :loading @previous="previous" @today="today" @next="next" @view="setView">
+                <CalendarToolbar :title :view :views :loading :creatable="Boolean(form) && rules.creatable" @create="create()" @previous="previous" @today="today" @next="next" @view="setView">
                     <template v-if="$slots.actions" #actions><slot name="actions" /></template>
                 </CalendarToolbar>
             </slot>
@@ -377,7 +430,22 @@ defineExpose({ previous, next, today });
             <span :id="`${id}-mover`" hidden>{{ text('kbd_help') }}{{ nodes.length ? ` ${text('kbd_resources')}` : '' }}</span>
             <span :id="`${id}-crear`" hidden>{{ text('kbd_create') }}</span>
             <span class="sr-only" aria-live="assertive" aria-atomic="true">{{ announcement }}</span>
-            <CalendarScope v-if="asking" :title="asking.title" :question="asking.question" @choose="asking.choose" />
         </template>
+        <CalendarForm
+            v-if="editing"
+            :key="editing.key"
+            :item="editing.item"
+            :opened="editing.opened"
+            :resources="nodes"
+            :can="formCan"
+            :with-repeat="typeof form === 'object' && Boolean(form.repeat)"
+            :submit="(draft, extra) => submit(editing!.item, draft, extra)"
+            :remove="() => remove(editing!.item!)"
+            :return-focus="returnFocus"
+            @closed="editing = null"
+        >
+            <template v-if="$slots.form" #default="{ meta }"><slot name="form" :meta :event="(editing.item?.event as KoreCalendarEvent<Meta> | undefined) ?? null" /></template>
+        </CalendarForm>
+        <CalendarScope v-if="asking" :title="asking.title" :question="asking.question" @choose="asking.choose" />
     </div>
 </template>

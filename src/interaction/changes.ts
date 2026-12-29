@@ -1,29 +1,51 @@
 /** Guardar un cambio: se ve ya en su sitio, se manda de uno en uno y, si no se puede, vuelve. */
-import { useToast } from '@kore-ui/vue';
+import { useToast, type KoreErrorBag } from '@kore-ui/vue';
 import { computed, nextTick, shallowRef, type ComputedRef } from 'vue';
 import type { CalendarContext } from '../composables/calendar-context';
 import type { CalendarItem, KoreCalendarEvent } from '../data/events';
 import { addDays, formatDate, formatMarker, type Marker } from '../time/marker';
 import type { KoreCalendarMessages } from '../locale/es';
-import { checkPlacement, decide, type Board, type GestureRequest, type KoreCalendarRejection, type Placement } from './rules';
+import { canEdit, checkPlacement, decide, decideDraft, type Board, type Draft, type GestureRequest, type KoreCalendarRejection, type Placement } from './rules';
 
 export type KoreCalendarScope = 'this' | 'following' | 'all';
+
+export type KoreCalendarRepeat = 'day' | 'weekday' | 'week' | 'month' | 'year';
+
+/** Lo que se escribe en el formulario. */
+export interface KoreCalendarDraft {
+    title: string;
+    start: string;
+    /** Exclusivo. `null`: no lo dice. */
+    end: string | null;
+    allDay: boolean;
+    resourceId: string | null;
+    color: string | null;
+    /** Con `form.repeat`. */
+    repeat?: { every: KoreCalendarRepeat; until: string | null };
+    /** Lo que añade el slot `form`. */
+    meta?: unknown;
+}
 
 /** Lo que lee `Request` en Rust. */
 export type KoreCalendarRequest =
     | { action: 'move'; key: string; start: string; allDay: boolean; resourceId: string | null; fromResourceId: string | null; scope?: KoreCalendarScope }
     | { action: 'resize'; key: string; edge: string; fromStart: boolean; scope?: KoreCalendarScope }
+    | ({ action: 'create' } & KoreCalendarDraft)
+    | ({ action: 'edit'; key: string; scope?: KoreCalendarScope } & KoreCalendarDraft)
+    | { action: 'delete'; key: string; scope?: KoreCalendarScope }
     | { action: 'undo' };
 
 export interface KoreCalendarChange<Meta = unknown> {
-    type: 'move' | 'resize' | 'undo';
-    /** Como estaba. */
+    type: 'move' | 'resize' | 'undo' | 'create' | 'edit' | 'delete';
+    /** Como estaba. Al crear, el nuevo, con el id vacío. */
     event: KoreCalendarEvent<Meta>;
     /** Dónde queda: `2026-10-12 09:00`, o `2026-10-12` si es de día completo. */
     start: string;
     end: string;
     allDay: boolean;
     resourceIds: (string | number)[];
+    title: string;
+    color: string | null;
     /** Para `Request` de Rust, tal cual. */
     request: KoreCalendarRequest;
 }
@@ -51,6 +73,14 @@ const REASONS: Partial<Record<KoreCalendarRejection['code'], keyof KoreCalendarM
     fixed_rule: 'fixed_rule',
 };
 
+/** Qué ha dicho el servidor: el motivo, y los errores de cada campo si los hay. */
+export interface FormFailure {
+    reason: string;
+    errors: KoreErrorBag;
+}
+
+const newId = (): string => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+
 export interface ChangeSettings {
     /** Los eventos como los da el padre. */
     base: ComputedRef<CalendarItem[]>;
@@ -61,7 +91,7 @@ export interface ChangeSettings {
     action: () => ((change: KoreCalendarChange) => unknown) | undefined;
     isUndoable: () => boolean;
     /** `null` si no se elige. */
-    askScope: (item: CalendarItem, type: 'move' | 'resize') => Promise<KoreCalendarScope | null>;
+    askScope: (item: CalendarItem, type: 'move' | 'resize' | 'edit' | 'delete') => Promise<KoreCalendarScope | null>;
     announce: (text: string) => void;
     onEvents: (replace: (events: readonly KoreCalendarEvent[]) => KoreCalendarEvent[]) => void;
     onChange: (change: KoreCalendarChange) => void;
@@ -122,6 +152,8 @@ export function useCalendarChanges(settings: ChangeSettings) {
             end: write(to.end, to.allDay),
             allDay: to.allDay,
             resourceIds: to.resourceIds.map((id) => event.resourceIds?.find((own) => String(own) === id) ?? settings.resourceId(id)),
+            title: event.title,
+            color: event.color ?? null,
             request,
         };
     }
@@ -133,7 +165,7 @@ export function useCalendarChanges(settings: ChangeSettings) {
         return {
             ...event,
             start: change.start,
-            ...(!keepsEnd && { end: change.end }),
+            ...(!keepsEnd && { end: change.end, hasEnd: undefined }),
             ...(event.allDay !== undefined && { allDay: change.allDay }),
             ...((event.resourceIds || change.resourceIds.length) && { resourceIds: change.resourceIds }),
         };
@@ -142,14 +174,22 @@ export function useCalendarChanges(settings: ChangeSettings) {
     // De uno en uno y en orden: dos visitas a la vez se cancelarían.
     let queue: Promise<unknown> = Promise.resolve();
 
-    async function save(item: CalendarItem, change: KoreCalendarChange, to: Placement): Promise<boolean> {
-        patch(item.key, to);
+    async function send(change: KoreCalendarChange): Promise<unknown> {
         const turn = queue;
         let finish = (): void => {};
         queue = new Promise<void>((resolve) => (finish = resolve));
         try {
             await turn;
-            await settings.action()?.(change);
+            return await settings.action()?.(change);
+        } finally {
+            finish();
+        }
+    }
+
+    async function save(type: 'move' | 'resize' | 'undo', item: CalendarItem, change: KoreCalendarChange, to: Placement): Promise<boolean> {
+        patch(item.key, to);
+        try {
+            await send(change);
             settings.onEvents((events) => {
                 const current = base.value.find(({ key }) => key === item.key)?.event;
                 return events.map((event) => (event === current ? rewritten({ ...item, event }, change) : event));
@@ -158,14 +198,13 @@ export function useCalendarChanges(settings: ChangeSettings) {
             return true;
         } catch (error) {
             const titles = { move: 'move_rejected', resize: 'resize_rejected', undo: 'undo_failed' } as const;
-            refuse(titles[change.type], readRejection(error));
+            refuse(titles[type], readRejection(error));
             settings.onError(error, change);
             return false;
         } finally {
             // Los eventos nuevos y el final de la espera se pintan a la vez.
             if (settings.action()) await nextTick();
             patch(item.key, null);
-            finish();
         }
     }
 
@@ -180,7 +219,7 @@ export function useCalendarChanges(settings: ChangeSettings) {
             const rejected = checkPlacement(back, item, board.value, false);
             if (rejected) return refuse('undo_failed', rejected);
             const change = { ...changeOf('undo', item, back, { action: 'undo' }), event: item.event };
-            if (await save(item, change, back)) settings.announce(text('undo_done'));
+            if (await save('undo', item, change, back)) settings.announce(text('undo_done'));
         }
         toast.info(message, { key: 'kore-calendar-undo', action: { label: text('undo'), onClick: undo } });
     }
@@ -210,11 +249,95 @@ export function useCalendarChanges(settings: ChangeSettings) {
             Object.assign(sent, { scope });
         }
         const message = describe(type, item, placement);
-        if (!await save(item, changeOf(type, item, placement, sent), placement)) return false;
+        if (!await save(type, item, changeOf(type, item, placement, sent), placement)) return false;
         if (settings.isUndoable() && !item.event.recurring) offerUndo(item, message);
         else settings.announce(message);
         return true;
     }
 
-    return { items, commit, isSaving: (key: string) => patches.value.has(key), reasonOf, refuse, describe, write };
+    /** El motivo, y cada error en su campo. El de una regla del calendario no es de ninguno. */
+    function failure(error: unknown): FormFailure {
+        const rejection = readRejection(error);
+        const errors = typeof rejection === 'string' && error && typeof error === 'object' && 'errors' in error ? (error.errors as KoreErrorBag) : {};
+        return { reason: reasonOf(rejection), errors };
+    }
+
+    async function persist(change: KoreCalendarChange, replace: (events: readonly KoreCalendarEvent[], result: unknown) => KoreCalendarEvent[], done: 'event_created' | 'event_updated' | 'event_deleted'): Promise<FormFailure | 'saved'> {
+        try {
+            const result = await send(change);
+            settings.onEvents((events) => replace(events, result));
+            settings.onChange(change);
+        } catch (error) {
+            settings.onError(error, change);
+            return failure(error);
+        }
+        toast.success(text(done, { title: change.title }), { key: 'kore-calendar-saved' });
+        // Que se vea ya guardado antes de cerrar el formulario.
+        await nextTick();
+        return 'saved';
+    }
+
+    /** Guarda el formulario. `null` si no se elige a qué alcanza: sigue abierto. */
+    async function submit(item: CalendarItem | null, draft: Draft, extra: Pick<KoreCalendarDraft, 'repeat' | 'meta'>): Promise<FormFailure | 'saved' | null> {
+        const decision = decideDraft(item, draft, board.value);
+        const refused = (rejection: KoreCalendarRejection): FormFailure => ({ reason: reasonOf(rejection), errors: {} });
+        if ('rejected' in decision) return refused(decision.rejected);
+        const isSame = 'unchanged' in decision;
+        if (item && isSame && !extra.repeat && JSON.stringify(extra.meta) === JSON.stringify(extra.meta && (item.event.meta ?? {}))) return 'saved';
+        if (item && !canEdit(item, board.value.rules)) return refused({ code: 'not_editable' });
+
+        const to: Placement = isSame ? item! : decision.placement;
+        const title = draft.title.trim();
+        const { color, allDay, resourceId } = draft;
+        const fields: KoreCalendarDraft = {
+            title,
+            start: write(draft.start, allDay),
+            end: draft.end === null ? null : write(draft.end, allDay),
+            allDay,
+            resourceId,
+            color,
+            ...extra,
+        };
+        let request: KoreCalendarRequest = { action: 'create', ...fields };
+        if (item) {
+            const scope = item.event.recurring ? await settings.askScope(item, 'edit') : undefined;
+            if (scope === null) return null;
+            request = { action: 'edit', key: item.key, ...fields, ...(scope && { scope }) };
+        }
+        const was: KoreCalendarEvent = item?.event ?? { id: '', title, start: fields.start, end: fields.end, allDay, color, ...(extra.meta !== undefined && { meta: extra.meta }) };
+        const change: KoreCalendarChange = { ...changeOf(item ? 'edit' : 'create', { ...(item ?? to), event: was } as CalendarItem, to, request), title, color };
+        if (!item) {
+            const created = { ...was, resourceIds: change.resourceIds };
+            change.event = created;
+            return persist(change, (events, result) => {
+                const saved = result && typeof result === 'object' && 'id' in result ? (result as KoreCalendarEvent) : null;
+                // Con `action`, solo si devuelve el evento: si no, ya lo traerá quien pide la lista.
+                return settings.action() && !saved ? [...events] : [...events, { ...created, id: newId(), ...saved }];
+            }, 'event_created');
+        }
+        return persist(change, (events) => {
+            const current = base.value.find(({ key }) => key === item.key)?.event;
+            return events.map((event) => (event !== current ? event : {
+                ...(isSame ? event : rewritten({ ...item, event }, change)),
+                ...(draft.end === null && { end: null, hasEnd: undefined }),
+                title,
+                color,
+                ...(extra.meta !== undefined && { meta: extra.meta }),
+            }));
+        }, 'event_updated');
+    }
+
+    /** Elimina, ya confirmado. */
+    async function remove(item: CalendarItem): Promise<FormFailure | 'saved' | null> {
+        if (!canEdit(item, board.value.rules)) return { reason: reasonOf({ code: 'not_editable' }), errors: {} };
+        const scope = item.event.recurring ? await settings.askScope(item, 'delete') : undefined;
+        if (scope === null) return null;
+        const change = changeOf('delete', item, item, { action: 'delete', key: item.key, ...(scope && { scope }) });
+        const family = String(item.event.seriesId ?? item.event.id);
+        const gone = new Set(base.value.filter(({ key, start, event }) => key === item.key
+            || (scope && scope !== 'this' && String(event.seriesId ?? event.id) === family && (scope === 'all' || start >= item.start))).map(({ event }) => event));
+        return persist(change, (events) => events.filter((event) => !gone.has(event)), 'event_deleted');
+    }
+
+    return { items, commit, submit, remove, isSaving: (key: string) => patches.value.has(key), reasonOf, refuse, describe, write };
 }

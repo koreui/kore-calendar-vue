@@ -104,5 +104,14 @@ export const en: KoreCalendarMessages = {
     "loading": "Loading events",
     "fixed_rule": "The recurrence rule fixes those dates: change the rule instead",
     "kbd_resources": "In resource views, the arrow keys also change the resource.",
-    "kbd_create": "Press Enter to create an event on this day."
+    "kbd_create": "Press Enter to create an event on this day.",
+    "form_repeat": "Repeat",
+    "form_repeat_until": "Until",
+    "repeat_none": "Does not repeat",
+    "repeat_day": "Every day",
+    "repeat_weekday": "Monday to Friday",
+    "repeat_week": "Every week",
+    "repeat_month": "Every month",
+    "repeat_year": "Every year",
+    "form_until_before_start": "It cannot end before it starts"
 };

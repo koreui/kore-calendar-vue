@@ -11,6 +11,8 @@ export interface KoreCalendarEvent<Meta = unknown> {
     start: string;
     /** Exclusivo. Sin él dura una hora, o un día si es de día completo. */
     end?: string | null;
+    /** `false`: `end` es el que se le supone. Lo dice el servidor. */
+    hasEnd?: boolean;
     /** Sin decirlo, lo es si empieza y acaba en días sin hora. */
     allDay?: boolean;
     /** Única por ocurrencia. La pone el servidor en las series. */
@@ -44,6 +46,7 @@ export interface CalendarItem<Meta = unknown> extends DateRange {
     key: string;
     event: KoreCalendarEvent<Meta>;
     allDay: boolean;
+    hasEnd: boolean;
     resourceIds: string[];
     display: KoreEventDisplay;
 }
@@ -65,6 +68,7 @@ function readEvent<Meta>(event: KoreCalendarEvent<Meta>, defaults: EventDefaults
 
     const allDay = event.allDay ?? (isDay(event.start) && (!event.end || isDay(event.end)));
     let [start, end]: [Marker, Marker] = [from, to ?? from];
+    const hasEnd = event.hasEnd !== false && (allDay ? startOfDay(end) > startOfDay(start) : end > start);
     if (allDay) {
         [start, end] = [startOfDay(start), startOfDay(end)];
         if (end <= start) end = addDays(start, Math.max(1, defaults.allDayDays));
@@ -77,6 +81,7 @@ function readEvent<Meta>(event: KoreCalendarEvent<Meta>, defaults: EventDefaults
         start,
         end,
         allDay,
+        hasEnd,
         resourceIds: [...new Set((event.resourceIds ?? []).map(String))],
         display: event.display ?? 'auto',
     };

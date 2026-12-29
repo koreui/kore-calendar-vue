@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { KoreButton, KoreSpinner } from '@kore-ui/vue';
-import { ChevronLeft, ChevronRight, ChevronsUpDown } from '@lucide/vue';
+import { ChevronLeft, ChevronRight, ChevronsUpDown, Plus } from '@lucide/vue';
 import { computed } from 'vue';
 import { useCalendarContext } from '../composables/calendar-context';
 import type { KoreCalendarView } from '../time/view';
 
-const props = defineProps<{ title: string; view: KoreCalendarView; views: readonly KoreCalendarView[]; loading: boolean }>();
-const emit = defineEmits<{ previous: []; today: []; next: []; view: [view: KoreCalendarView] }>();
+const props = defineProps<{ title: string; view: KoreCalendarView; views: readonly KoreCalendarView[]; loading: boolean; creatable: boolean }>();
+const emit = defineEmits<{ previous: []; today: []; next: []; view: [view: KoreCalendarView]; create: [] }>();
 defineSlots<{ actions?(): unknown }>();
 
 const { text } = useCalendarContext();
@@ -57,6 +57,7 @@ function pick(event: Event): void {
                     <ChevronsUpDown class="pointer-events-none absolute end-2 top-1/2 size-4 -translate-y-1/2 text-kore-muted-fg" aria-hidden="true" />
                 </div>
             </template>
+            <KoreButton v-if="creatable" size="sm" class="kore-calendar-target" :icon="Plus" :aria-label="text('form_create')" @click="emit('create')"><span class="hidden @2xl:inline">{{ text('form_create') }}</span></KoreButton>
             <slot name="actions" />
         </div>
     </div>

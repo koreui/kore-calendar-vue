@@ -1,6 +1,6 @@
 # KoreCalendar
 
-Un calendario con nueve vistas: mes, semana, día, agenda, dos por recurso (salas, personas) y tres cronogramas. De fábrica es de solo lectura; con `rules` los eventos se arrastran, se estiran y se crean.
+Un calendario con nueve vistas: mes, semana, día, agenda, dos por recurso (salas, personas) y tres cronogramas. De fábrica es de solo lectura; con `rules` los eventos se arrastran, se estiran y se crean, y con `form` se editan en un formulario.
 
 ```bash
 npm install @kore-ui/vue @kore-ui/calendar-vue
@@ -113,7 +113,7 @@ En el navegador basta con decir qué se puede y recoger los eventos nuevos:
 
 | Regla | De fábrica | |
 |---|---|---|
-| `editable` | `false` | Mover y cambiar la duración |
+| `editable` | `false` | Mover, cambiar la duración y, con `form`, editar y eliminar |
 | `creatable` | `false` | Elegir un hueco: emite `select` |
 | `resourceEditable` | `true` | Pasar de un recurso a otro |
 | `snapMinutes` | `slotMinutes` | A qué se ajusta |
@@ -158,6 +158,41 @@ Para deshacer, guarda `cambio.undo()` en la sesión y aplícalo con `Calendar::r
 
 En una fecha de una serie se pregunta antes si el cambio es para esa, para las siguientes o para todas.
 
+### Formulario
+
+```vue
+<KoreCalendar v-model:events="eventos" :rules="{ editable: true, creatable: true }" form />
+```
+
+Con `form`, pulsar un evento lo abre para editarlo o eliminarlo, y elegir un hueco abre el de uno nuevo, igual que el botón «Nuevo evento» de la barra. Lo que se puede hacer lo dicen las reglas: un evento con `canMove: false` se abre con las fechas apagadas. Sigue abierto, con lo escrito, hasta que `action` termina bien.
+
+En los de día completo, la fecha de fin que se ve es el último día que ocupan. En el cambio, `end` sigue sin entrar.
+
+`:form="{ repeat: true }"` añade «Repetir» (cada día, de lunes a viernes, cada semana, mes o año) y «Hasta». Las fechas las calcula Rust: sin servidor no se repite nada. Una serie ya creada no cambia de repetición desde aquí.
+
+Para más campos, el slot `form`. Lo que se escriba en `meta` llega en el cambio:
+
+```vue
+<KoreCalendar v-bind="calendario" form>
+    <template #form="{ meta, event }">
+        <KoreTextarea v-model="meta.notas" name="meta.notas" label="Notas" />
+    </template>
+</KoreCalendar>
+```
+
+Un error de validación sale en el campo de su `name` (`title`, `start`, `start_time`, `end`, `end_time`, `until`, `resourceId`, `color` o el tuyo); los demás, arriba. En Rust, **`meta` llega sin comprobar**: valídalo antes de aplicar el gesto.
+
+```rust
+if let Request::Create { draft } | Request::Edit { draft, .. } = &gesto
+    && let Some(meta) = &draft.meta
+    && meta["notas"].as_str().is_some_and(|notas| notas.chars().count() > 500)
+{
+    invalid!("meta.notas" => "Demasiado largo.");
+}
+```
+
+Con una `ref` se abre desde fuera: `create({ start: '2026-10-12 09:00' })`, sin nada para la próxima hora, y `edit(id)` para uno de los que se ven. Si `event-click` llama a `preventDefault()`, el formulario no se abre.
+
 ### Con ratón, dedo y teclado
 
 - **Ratón:** arrastrar mueve, los bordes estiran y arrastrar en un hueco lo elige. Escape cancela. Cerca del borde, la rejilla se desplaza.
@@ -170,7 +205,7 @@ En una fecha de una serie se pregunta antes si el cambio es para esa, para las s
 |---|---|---|
 | `views` | las nueve | Las que se pueden elegir, en ese orden |
 | `mobileView` | — | Con cuál se abre en una pantalla estrecha |
-| `rules`, `action`, `undoable` | — | [Cambiar eventos](#cambiar-eventos) |
+| `rules`, `form`, `action`, `undoable` | — | [Cambiar eventos](#cambiar-eventos) |
 | `now`, `timezone` | — | La hora al pintar la página y la zona del reloj. Los manda Rust |
 | `businessHours` | siempre abierto | `true`, `{ daysOfWeek, startTime, endTime }` o una lista. Oscurece lo cerrado |
 | `loading`, `truncated` | `false` | Está pidiendo; faltan fechas de una serie |
@@ -207,7 +242,7 @@ app.use(createKoreCalendar({ hiddenDays: [0], messages: { today: 'Ahora' } }));
 
 ## Eventos y slots
 
-- `event-click` (evento, nativo): solo si lo escuchas se pueden pulsar los eventos, también con Intro y Espacio. Los que llevan `url` navegan.
+- `event-click` (evento, nativo): solo si lo escuchas, o con `form`, se pueden pulsar los eventos, también con Intro, y con Espacio los que no se mueven. Los que llevan `url` navegan.
 - `range-change` (`{ view, date, start, end }`): los días que hay que pedir. Con `slotMaxTime` pasadas las 24:00 incluye el siguiente.
 - `update:events`, `change` (ya guardado) y `action-error` (error, cambio).
 - `select` (`{ start, end, allDay, resourceId }`): se ha elegido un hueco.
@@ -215,7 +250,8 @@ app.use(createKoreCalendar({ hiddenDays: [0], messages: { today: 'Ahora' } }));
 - Slot `resource`: `{ resource, depth }`, la cabecera de una fila del cronograma.
 - Slot `toolbar`: `{ title, view, views, previous, today, next, setView }`; `actions` añade botones a la de fábrica.
 - Slot `empty`: la agenda sin eventos.
-- Con una `ref`: `previous()`, `next()` y `today()`.
+- Slot `form`: `{ meta, event }`, más campos en el formulario. `event` es `null` si es nuevo.
+- Con una `ref`: `previous()`, `next()`, `today()`, `create()` y `edit()`.
 
 ## Teclado
 

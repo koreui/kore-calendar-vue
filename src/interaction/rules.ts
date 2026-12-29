@@ -10,9 +10,9 @@ import { eachDay, intersects, type DateRange } from '../time/range';
 
 /** De fábrica, nada: el calendario es de solo lectura. */
 export interface KoreCalendarRules {
-    /** Mover y cambiar la duración. Cada evento puede decir otra cosa con `canMove` y `canResize`. */
+    /** Mover, cambiar la duración, editar y eliminar. Cada evento puede decir otra cosa con `canMove`, `canResize` y `canEdit`. */
     editable?: boolean;
-    /** Elegir un hueco: emite `select`. */
+    /** Elegir un hueco: emite `select`, y con `form` abre el formulario. */
     creatable?: boolean;
     /** Pasar un evento de un recurso a otro. */
     resourceEditable?: boolean;
@@ -98,6 +98,7 @@ export function resolveRules(rules: KoreCalendarRules, base: { slotMinutes: numb
     };
 }
 
+export const canEdit = ({ event }: CalendarItem, rules: ResolvedRules): boolean => event.canEdit ?? rules.editable;
 export const canMove = ({ event }: CalendarItem, rules: ResolvedRules): boolean => event.canMove ?? rules.editable;
 export const canResize = ({ event }: CalendarItem, rules: ResolvedRules): boolean => event.canResize ?? rules.editable;
 
@@ -210,6 +211,58 @@ export function decide(item: CalendarItem, request: GestureRequest, board: Board
     if (placement.start === item.start && placement.end === item.end && placement.allDay === item.allDay && !hasResource) return { unchanged: true };
     if (!(request.action === 'move' ? canMove : canResize)(item, rules)) return { rejected: { code: 'not_editable' } };
     if (hasResource && !(canMove(item, rules) && rules.resourceEditable)) return { rejected: { code: 'resource_locked' } };
+    const rejected = checkPlacement(placement, item, board);
+    return rejected ? { rejected } : { placement };
+}
+
+/** Lo que se escribe en el formulario. */
+export interface Draft {
+    title: string;
+    start: Marker;
+    end: Marker | null;
+    allDay: boolean;
+    /** El formulario solo enseña uno. */
+    resourceId: string | null;
+    color: string | null;
+}
+
+export const TITLE_MAX = 255;
+
+/** Lo que haría el servidor con ese formulario. `item` es el que se edita, o `null` si es nuevo. */
+export function decideDraft(item: CalendarItem | null, draft: Draft, board: Board): Decision {
+    const { rules } = board;
+    const { allDay, resourceId } = draft;
+    const current = item?.resourceIds ?? [];
+    let resourceIds: string[] = [];
+    // Si no se ha tocado, los demás recursos siguen ahí.
+    if (resourceId && current[0] === resourceId) resourceIds = [...current];
+    else if (resourceId && !board.resources.has(resourceId)) return { rejected: { code: 'resource_not_found' } };
+    else if (resourceId) resourceIds = [resourceId];
+
+    const title = draft.title.trim();
+    if (!title || [...title].length > TITLE_MAX) return { rejected: { code: 'invalid' } };
+
+    const day = (at: Marker): Marker => (allDay ? startOfDay(at) : at);
+    const start = day(draft.start);
+    const last = draft.end === null ? null : day(draft.end);
+    if (last !== null && (allDay ? last <= start : last < start)) return { rejected: { code: 'invalid_duration' } };
+    let end = last ?? start;
+    if (end === start) end = allDay ? addDays(start, rules.allDayDays) : start + rules.timedSeconds;
+    const placement: Placement = { start, end, allDay, resourceIds };
+
+    const hasTime = !item || start !== item.start || end !== item.end || allDay !== item.allDay;
+    const hasResource = !isSameSet(resourceIds, current);
+    if (item) {
+        const isSame = !hasTime && !hasResource && (last !== null) === item.hasEnd && title === item.event.title && (draft.color || null) === (item.event.color || null);
+        if (isSame) return { unchanged: true };
+        const moves = hasResource || start !== item.start;
+        const resizes = end - start !== item.end - item.start || allDay !== item.allDay;
+        if (!canEdit(item, rules) || (moves && !canMove(item, rules)) || (resizes && !canResize(item, rules))) return { rejected: { code: 'not_editable' } };
+        if (!hasTime && !hasResource) return { placement };
+        if (hasResource && !rules.resourceEditable) return { rejected: { code: 'resource_locked' } };
+    } else if (!rules.creatable) {
+        return { rejected: { code: 'not_editable' } };
+    }
     const rejected = checkPlacement(placement, item, board);
     return rejected ? { rejected } : { placement };
 }

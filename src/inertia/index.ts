@@ -141,7 +141,7 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
         const { view, date } = shown.value;
         url.searchParams.set(viewParam, view);
         url.searchParams.set(dateParam, date.slice(0, 10));
-        return visitAsync((callbacks) => router.post(url.pathname + url.search, request, {
+        return visitAsync((callbacks) => router.post(url.pathname + url.search, request as unknown as Parameters<typeof router.post>[1], {
             preserveState: true,
             preserveScroll: true,
             ...options.visit,

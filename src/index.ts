@@ -1,5 +1,5 @@
-export { default as KoreCalendar, type KoreCalendarSelection } from './components/KoreCalendar.vue';
-export type { KoreCalendarChange, KoreCalendarRequest, KoreCalendarScope } from './interaction/changes';
+export { default as KoreCalendar, type KoreCalendarFormOptions, type KoreCalendarSelection } from './components/KoreCalendar.vue';
+export type { KoreCalendarChange, KoreCalendarDraft, KoreCalendarRepeat, KoreCalendarRequest, KoreCalendarScope } from './interaction/changes';
 export type { KoreCalendarRejection, KoreCalendarRules } from './interaction/rules';
 export { createKoreCalendar, type KoreCalendarOptions, type KoreCalendarSettings } from './config';
 export type { EventLook as KoreCalendarEventLook, KoreCalendarEventSlot } from './composables/calendar-context';

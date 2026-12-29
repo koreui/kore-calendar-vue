@@ -1,9 +1,9 @@
-/** Los gestos al azar que resolvió el crate (`tests/gestures.rs`): aquí tiene que salir lo mismo. */
+/** Los gestos y formularios al azar que resolvió el crate (`tests/gestures.rs`): aquí tiene que salir lo mismo. */
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { readEvents } from '../src/data/events';
 import { readResources } from '../src/data/resources';
-import { decide, resolveRules, type GestureRequest } from '../src/interaction/rules';
+import { decide, decideDraft, resolveRules, type GestureRequest } from '../src/interaction/rules';
 import { parseHours } from '../src/time/hours';
 import { formatMarker, parseMarker } from '../src/time/marker';
 
@@ -19,9 +19,9 @@ it('decide lo mismo que el servidor', () => {
             hours: parseHours(page.businessHours),
             resources: new Map(readResources(page.resources).map((node) => [node.id, node])),
         };
-        const at = request.start ?? request.edge;
-        const leido = { ...request, ...(request.action === 'move' ? { start: parseMarker(at) } : { edge: parseMarker(at) }) } as GestureRequest;
-        const salida = decide(items.find(({ key }) => key === request.key)!, leido, board);
+        const item = items.find(({ key }) => key === request.key);
+        const leido = Object.fromEntries(Object.entries(request).map(([clave, valor]) => [clave, ['start', 'end', 'edge'].includes(clave) && valor ? parseMarker(valor as string) : valor]));
+        const salida = 'title' in request ? decideDraft(item ?? null, leido as any, board) : decide(item!, leido as GestureRequest, board);
         const { hasEnd: _, ...esperado } = result;
         const plano = 'placement' in salida
             ? { ...salida.placement, start: formatMarker(salida.placement.start), end: formatMarker(salida.placement.end) }

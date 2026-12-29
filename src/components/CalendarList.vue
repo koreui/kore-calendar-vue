@@ -40,12 +40,14 @@ function timeOf({ item, part }: ListEntry): string {
                         <span class="w-24 shrink-0 tabular-nums text-kore-muted-fg sm:w-36">{{ timeOf(entry) }}</span>
                         <span class="kore-calendar-dot size-2.5 shrink-0 rounded-full" :style="calendar.colorOf(entry.item)" aria-hidden="true" />
                         <component
-                            :is="safeUrl(entry.item.event.url) ? linkTag(safeUrl(entry.item.event.url)) : calendar.isClickable ? 'button' : 'span'"
+                            :is="safeUrl(entry.item.event.url) ? linkTag(safeUrl(entry.item.event.url)) : calendar.isClickable(entry.item) ? 'button' : 'span'"
                             :href="safeUrl(entry.item.event.url)"
-                            :type="!safeUrl(entry.item.event.url) && calendar.isClickable ? 'button' : undefined"
+                            :data-kore-event="entry.item.key"
+                            :data-kore-event-id="entry.item.event.id"
+                            :type="!safeUrl(entry.item.event.url) && calendar.isClickable(entry.item) ? 'button' : undefined"
                             class="min-w-0 truncate text-start font-medium"
-                            :class="(safeUrl(entry.item.event.url) || calendar.isClickable) && 'cursor-pointer rounded-kore-sm hover:underline kore-calendar-focus'"
-                            @click="!safeUrl(entry.item.event.url) && calendar.isClickable && calendar.click(entry.item, $event)"
+                            :class="(safeUrl(entry.item.event.url) || calendar.isClickable(entry.item)) && 'cursor-pointer rounded-kore-sm hover:underline kore-calendar-focus'"
+                            @click="!safeUrl(entry.item.event.url) && calendar.isClickable(entry.item) && calendar.click(entry.item, $event)"
                         >
                             <component :is="calendar.eventSlot" v-if="calendar.eventSlot" :event="entry.item.event" :time="timeOf(entry)" look="list" />
                             <template v-else>{{ entry.item.event.title }}</template>

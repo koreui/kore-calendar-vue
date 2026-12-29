@@ -102,7 +102,16 @@ export const es = {
     "loading": "Cargando eventos",
     "fixed_rule": "La repetición fija esas fechas: cambia la regla",
     "kbd_resources": "En las vistas por recurso, las flechas cambian también de recurso.",
-    "kbd_create": "Intro para crear un evento este día."
+    "kbd_create": "Intro para crear un evento este día.",
+    "form_repeat": "Repetir",
+    "form_repeat_until": "Hasta",
+    "repeat_none": "No se repite",
+    "repeat_day": "Cada día",
+    "repeat_weekday": "De lunes a viernes",
+    "repeat_week": "Cada semana",
+    "repeat_month": "Cada mes",
+    "repeat_year": "Cada año",
+    "form_until_before_start": "No puede acabar antes de empezar"
 };
 
 export type KoreCalendarMessages = Record<keyof typeof es, string>;

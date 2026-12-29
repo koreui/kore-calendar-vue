@@ -4,13 +4,31 @@
         "loading": "Cargando eventos",
         "fixed_rule": "La repetición fija esas fechas: cambia la regla",
         "kbd_resources": "En las vistas por recurso, las flechas cambian también de recurso.",
-        "kbd_create": "Intro para crear un evento este día."
+        "kbd_create": "Intro para crear un evento este día.",
+        "form_repeat": "Repetir",
+        "form_repeat_until": "Hasta",
+        "repeat_none": "No se repite",
+        "repeat_day": "Cada día",
+        "repeat_weekday": "De lunes a viernes",
+        "repeat_week": "Cada semana",
+        "repeat_month": "Cada mes",
+        "repeat_year": "Cada año",
+        "form_until_before_start": "No puede acabar antes de empezar"
     },
     "en": {
         "truncated": "There are too many repetitions and some dates are missing.",
         "loading": "Loading events",
         "fixed_rule": "The recurrence rule fixes those dates: change the rule instead",
         "kbd_resources": "In resource views, the arrow keys also change the resource.",
-        "kbd_create": "Press Enter to create an event on this day."
+        "kbd_create": "Press Enter to create an event on this day.",
+        "form_repeat": "Repeat",
+        "form_repeat_until": "Until",
+        "repeat_none": "Does not repeat",
+        "repeat_day": "Every day",
+        "repeat_weekday": "Monday to Friday",
+        "repeat_week": "Every week",
+        "repeat_month": "Every month",
+        "repeat_year": "Every year",
+        "form_until_before_start": "It cannot end before it starts"
     }
 }
