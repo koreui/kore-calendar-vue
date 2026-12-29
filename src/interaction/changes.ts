@@ -144,8 +144,12 @@ export function useCalendarChanges(settings: ChangeSettings) {
         context.formatter.format(at, 'dayLong') + (allDay ? '' : `, ${context.formatter.time(at)}`);
 
     /** «Reunión» movido al lunes, 12 de octubre, 9:00. */
-    function describe(type: 'move' | 'resize', { event: { title }, start }: CalendarItem, to: Placement): string {
-        if (type === 'move') return text('event_moved', { title, date: when(to.start, to.allDay) });
+    function describe(type: 'move' | 'resize', { event: { title }, start, resourceIds }: CalendarItem, to: Placement): string {
+        if (type === 'move') {
+            // Al pasar de una sala a otra, la hora sola diría que no se ha movido.
+            const others = to.resourceIds.filter((id) => !resourceIds.includes(id)).map((id) => board.value.resources.get(id)?.resource.title ?? id);
+            return text('event_moved', { title, date: [when(to.start, to.allDay), ...others].join(', ') });
+        }
         if (to.start !== start) return text('event_resized_start', { title, date: when(to.start, to.allDay) });
         // Uno de día completo acaba el día antes de su final, que no entra.
         return text('event_resized', { title, date: when(to.allDay ? addDays(to.end, -1) : to.end, to.allDay) });

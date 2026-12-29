@@ -419,7 +419,7 @@ defineExpose({ previous, next, today, create, edit });
 </script>
 
 <template>
-    <div ref="root" class="kore-calendar isolate w-full space-y-3" :aria-busy="loading || undefined" @keydown="onKeydown" v-on="isInteractive ? listeners : {}">
+    <div ref="root" :lang="settings.locale" class="kore-calendar isolate w-full space-y-3" :aria-busy="loading || undefined" @keydown="onKeydown" v-on="isInteractive ? listeners : {}">
         <template v-if="toolbar">
             <slot name="toolbar" :title :view :views :previous :today :next :set-view>
                 <CalendarToolbar :title :view :views :loading :creatable="Boolean(form) && rules.creatable" @create="create()" @previous="previous" @today="today" @next="next" @view="setView">

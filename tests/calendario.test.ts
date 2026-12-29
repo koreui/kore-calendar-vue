@@ -227,13 +227,18 @@ describe('cronograma', () => {
     };
 
     it('por días, cada evento ocupa enteros los suyos', () => {
-        montar({ view: 'timeline-week', resources: recursos, events: [cita('1', '14 09:00', '14 09:15'), cita('2', '14 18:00', '14 19:00'), cita('3', '15 23:00', '16 10:00')] });
+        montar({ view: 'timeline-week', resources: recursos, events: [cita('1', '14 09:00', '14 09:15'), cita('2', '14 18:00', '14 19:00'), cita('3', '15 23:00', '16 10:00'), cita('4', '15 23:00', '17 10:00'), cita('5', '11 23:00', '12 07:00')] });
         const dia = 100 / 7;
         expect(hueco('1').left).toBeCloseTo(2 * dia, 1);
         expect(hueco('1').width).toBeCloseTo(dia, 1);
         // No chocan a esas horas, pero sus nombres sí.
         expect(hueco('2').level).not.toBe(hueco('1').level);
-        expect(hueco('3').width).toBeCloseTo(2 * dia, 1);
+        // Un turno de noche, el día en que empieza; si ese no se ve, el que se ve.
+        expect(hueco('3').width).toBeCloseTo(dia, 1);
+        expect(hueco('4').width).toBeCloseTo(3 * dia, 1);
+        expect(hueco('5').left).toBe(0);
+        expect(hueco('5').width).toBeCloseTo(dia, 1);
+        expect(hueco('5').li.get('.kore-calendar-event').attributes('data-continues-before')).toBe('');
         expect(wrapper!.find('.kore-calendar-event-bar').exists()).toBe(false);
     });
 

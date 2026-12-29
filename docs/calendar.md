@@ -222,7 +222,7 @@ Con una `ref` se abre desde fuera: `create({ start: '2026-10-12 09:00' })`, sin 
 | `slotMinTime`, `slotMaxTime` | `00:00`, `24:00` | Puede pasar de las 24: `26:00`. En Rust, `ViewOptions::overflow` con esos segundos de más |
 | `scrollTime` | `08:00` | Dónde se abre si no se ve la hora actual |
 | `eventMinMinutes`, `eventShortMinutes` | `15`, `30` | Lo que ocupa como poco; hasta cuándo va en una línea |
-| `nextDayThreshold` | `00:00` | Lo que acaba antes de esta hora no ocupa el día siguiente |
+| `nextDayThreshold` | `00:00` | Lo que acaba antes de esta hora no ocupa el día siguiente. En un cronograma por días, lo que dura menos de 24 horas solo ocupa el día en que empieza |
 | `defaultMinutes`, `defaultAllDayDays` | `60`, `1` | Lo que dura un evento sin final |
 | `allDayMaxRows` | `5` | |
 | `slotEventOverlap`, `maxStack` | `true`, — | Se montan un poco; cuántos lado a lado |

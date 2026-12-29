@@ -171,13 +171,14 @@ const bandsOf = (row: TimelineRow & { type: 'resource' }) =>
                                 class="kore-calendar-background kore-calendar-background-h inset-y-0 text-xs text-kore-muted-fg"
                                 :style="[{ insetInlineStart: `${band.from}%`, width: `${band.size}%` }, colorOf(band.item)]"
                             ><span class="block truncate px-1.5">{{ band.item.event.title }}</span></div>
+                            <!-- Por días los eventos no van a su hora: la línea va detrás, para no tachar los nombres. -->
+                            <div v-if="calendar.settings.nowIndicator && layout.now !== null" class="kore-calendar-now-vertical" :style="{ '--kc-left': layout.now, zIndex: isByDay ? 0 : undefined }" aria-hidden="true" />
                             <ul class="absolute inset-0">
                                 <li v-for="event in track!.events" :key="event.key" class="kore-calendar-timeline-slot" :style="{ '--kc-left': event.left, '--kc-width': event.width, '--kc-level': event.level }">
                                     <CalendarEvent :item="event.item" :is-start="event.isStart" :is-end="event.isEnd" :bar="event.bar" class="h-full" />
                                 </li>
                             </ul>
                             <CalendarPreview v-if="calendar.isInteractive" :lane="laneOf(row)" />
-                            <div v-if="calendar.settings.nowIndicator && layout.now !== null" class="kore-calendar-now-vertical" :style="{ '--kc-left': layout.now }" aria-hidden="true" />
                         </div>
                     </div>
                 </template>

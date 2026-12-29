@@ -1,6 +1,6 @@
 /** De lo que manda el servidor, o de lo que escribes a mano, a algo que se puede colocar. */
 import { addDays, DAY, parseMarker, startOfDay, type Marker } from '../time/marker';
-import type { DateRange } from '../time/range';
+import { intersect, type DateRange } from '../time/range';
 
 export type KoreEventDisplay = 'auto' | 'block' | 'list-item' | 'background' | 'none';
 
@@ -122,4 +122,15 @@ export function coveredDays(item: Pick<CalendarItem, 'start' | 'end' | 'allDay'>
     const into = item.end - end;
     if (into > 0 && into >= threshold) end += DAY;
     return { start, end: Math.max(end, start + DAY) };
+}
+
+/**
+ * Los días que ocupa en un cronograma por días, donde una hora sería una raya sin sitio para su nombre.
+ * Uno que no llega a un día, como un turno de noche, solo el de su inicio, si se ve.
+ */
+export function wholeDays(item: Pick<CalendarItem, 'start' | 'end' | 'allDay'>, axis: DateRange, threshold?: number): DateRange {
+    const first = startOfDay(item.start);
+    const isShort = !item.allDay && item.end - item.start < DAY;
+    const own = isShort ? { start: first, end: first + DAY } : coveredDays(item, threshold);
+    return intersect(own, axis) ? own : { start: first, end: startOfDay(Math.max(item.start, item.end - 1)) + DAY };
 }

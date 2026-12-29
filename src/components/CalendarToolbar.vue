@@ -35,6 +35,9 @@ function pick(event: Event): void {
                 <span aria-live="polite" aria-atomic="true">{{ title }}</span>
                 <KoreSpinner v-if="loading" class="size-4 shrink-0 text-kore-muted-fg" />
             </h2>
+            <!-- Antes que las vistas: si son muchas, son ellas las que bajan a otra línea. -->
+            <KoreButton v-if="creatable" size="sm" class="kore-calendar-target" :icon="Plus" :aria-label="text('form_create')" @click="emit('create')"><span class="hidden @2xl:inline">{{ text('form_create') }}</span></KoreButton>
+            <slot name="actions" />
             <template v-if="hasViews">
                 <div role="group" :aria-label="text('views')" class="hidden flex-wrap gap-0.5 rounded-kore-md bg-kore-muted p-0.5 @2xl:flex">
                     <KoreButton
@@ -57,8 +60,6 @@ function pick(event: Event): void {
                     <ChevronsUpDown class="pointer-events-none absolute end-2 top-1/2 size-4 -translate-y-1/2 text-kore-muted-fg" aria-hidden="true" />
                 </div>
             </template>
-            <KoreButton v-if="creatable" size="sm" class="kore-calendar-target" :icon="Plus" :aria-label="text('form_create')" @click="emit('create')"><span class="hidden @2xl:inline">{{ text('form_create') }}</span></KoreButton>
-            <slot name="actions" />
         </div>
     </div>
 </template>

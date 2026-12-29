@@ -1,5 +1,5 @@
 /** Dónde se puede soltar algo: un día, una columna de horas o la fila de un recurso. */
-import type { CalendarItem } from '../data/events';
+import { wholeDays, type CalendarItem } from '../data/events';
 import { addDays, DAY, startOfDay, type Marker } from '../time/marker';
 import { intersect, type DateRange } from '../time/range';
 import { stepFrom, type ResolvedRules } from './rules';
@@ -85,7 +85,7 @@ export function pieceIn(lane: Lane, preview: Preview): { from: number; size: num
     if (lane.resource !== preview.resource) return null;
     if ((lane.kind === 'allday' && !preview.allDay) || (lane.kind === 'time' && preview.allDay)) return null;
     // En un cronograma por días, cada evento ocupa los suyos enteros.
-    const span = lane.kind === 'timeline' && isDayLane(lane) ? { start: startOfDay(preview.start), end: startOfDay(Math.max(preview.end - 1, preview.start)) + DAY } : preview;
+    const span = lane.kind === 'timeline' && isDayLane(lane) ? wholeDays(preview, lane) : preview;
     const part = intersect(lane, span);
     if (!part) return null;
     const isFirst = part.start === span.start;

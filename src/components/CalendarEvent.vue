@@ -68,8 +68,7 @@ function onKeydown(event: KeyboardEvent): void {
         :style="[calendar.colorOf(item), barStyle]"
         class="block min-w-0 overflow-hidden rounded-kore-sm text-xs leading-tight"
         :class="[
-            look === 'dot' ? 'kore-calendar-event-dot flex items-center gap-1.5 px-1 py-0.5 text-kore-fg hover:bg-kore-muted kore-calendar-focus' : 'kore-calendar-event px-1.5 py-0.5',
-            look === 'timed' && 'h-full break-words',
+            look === 'dot' ? 'kore-calendar-event-dot flex items-center gap-1.5 px-1 py-0.5 text-kore-fg hover:bg-kore-muted kore-calendar-focus' : ['kore-calendar-event py-0.5 ps-1.5', look === 'timed' ? 'h-full pe-0.5 hyphens-auto' : 'pe-1.5'],
             look === 'bar' && !calendar.eventSlot && 'flex items-center',
             (conflict || isResizable || bar) && 'relative',
             conflict && 'kore-calendar-conflict',

@@ -32,6 +32,11 @@
     color: var(--kore-fg);
 }
 
+/* Una palabra partida en trozos de dos letras se lee peor que una cortada. */
+.kore-calendar-event {
+    hyphenate-limit-chars: 8 4 4;
+}
+
 .kore-calendar-event:hover {
     background: color-mix(in oklab, var(--kc-color) 24%, var(--kore-surface));
 }

@@ -1,8 +1,8 @@
-import { coveredDays, placeable, type CalendarItem } from '../data/events';
+import { placeable, wholeDays, type CalendarItem } from '../data/events';
 import type { EventCompare } from '../data/order';
 import { byResource, type ResourceNode } from '../data/resources';
 import { gapsOf, openIntervals, opensOn, type HoursBlock } from '../time/hours';
-import { DAY, MINUTE, secondsOfDay, startOfDay, type Marker } from '../time/marker';
+import { DAY, MINUTE, secondsOfDay, type Marker } from '../time/marker';
 import { eachDay, intersect, type DateRange } from '../time/range';
 import type { ViewRange } from '../time/view';
 import { buildLevels } from './placement';
@@ -136,13 +136,6 @@ function placeTrack(items: readonly CalendarItem[], axis: DateRange, percent: (s
         }),
     })));
     return { events: events.sort((a, b) => a.left - b.left || a.level - b.level), levels: Math.max(1, levels.length) };
-}
-
-/** Los días que toca. Una hora de un día sería una raya sin sitio para su nombre. */
-function wholeDays(item: CalendarItem, axis: DateRange, threshold?: number): DateRange {
-    const days = coveredDays(item, threshold);
-    // Si el margen de madrugada lo deja fuera, sigue estando aquí.
-    return intersect(days, axis) ? days : { start: startOfDay(item.start), end: startOfDay(item.end - 1) + DAY };
 }
 
 /** Le reserva una ranura para el nombre: detrás o, si se acaba el día, delante. */

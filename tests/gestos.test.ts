@@ -128,6 +128,7 @@ describe('con el teclado', () => {
         await tecla(evento('Taller'), 'Enter');
         await asentar();
         expect(props.events.find((e: any) => e.id === 3)).toMatchObject({ start: '2026-10-14 11:00', resourceIds: ['b'] });
+        expect(anuncio()).toContain('11:00, Sala B');
         props.view = 'timeline-day';
         await nextTick();
         await agarrar('Taller', 'ArrowUp', 'ArrowRight', 'Enter');
