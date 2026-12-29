@@ -2,4 +2,4 @@
 
 Calendario y recursos para Vue 3 e Inertia, con el aspecto de `@kore-ui/vue`: mes, semana, día, agenda, por recurso y cronograma. Las reglas del servidor (zonas, repeticiones, validar cambios) están en el crate `kore-calendar-core`.
 
-En construcción. El diseño está en [`docs/kore-calendar-vue.md`](../docs/kore-calendar-vue.md).
+Se ven las nueve vistas; mover, crear y redimensionar eventos está en construcción. El uso está en [`docs/calendar.md`](docs/calendar.md) y el diseño en [`docs/kore-calendar-vue.md`](../docs/kore-calendar-vue.md).

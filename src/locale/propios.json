@@ -1,0 +1,10 @@
+{
+    "es": {
+        "truncated": "Hay demasiadas repeticiones y faltan algunas fechas.",
+        "loading": "Cargando eventos"
+    },
+    "en": {
+        "truncated": "There are too many repetitions and some dates are missing.",
+        "loading": "Loading events"
+    }
+}

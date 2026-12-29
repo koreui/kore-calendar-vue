@@ -1,0 +1,152 @@
+<script setup lang="ts">
+/** El cronograma: un recurso por fila y el tiempo de lado. */
+import { ChevronDown } from '@lucide/vue';
+import { computed, onMounted, shallowReactive, shallowRef, useTemplateRef } from 'vue';
+import { colorStyle } from '../color';
+import { useCalendarContext } from '../composables/calendar-context';
+import { useInitialScroll } from '../composables/initial-scroll';
+import { isRtl } from '../composables/roving-cells';
+import { useRowWindow } from '../composables/row-window';
+import type { CalendarItem } from '../data/events';
+import type { KoreCalendarResource } from '../data/resources';
+import { backgroundsIn } from '../layout/background';
+import type { TimelineLayout, TimelineRow } from '../layout/timeline';
+import { parseTime } from '../time/hours';
+import { DAY, startOfDay, type Marker } from '../time/marker';
+import type { DateRange } from '../time/range';
+import CalendarEvent from './CalendarEvent.vue';
+
+const props = defineProps<{ layout: TimelineLayout; title: string; axis: DateRange; now: Marker; backgrounds: readonly CalendarItem[] }>();
+defineSlots<{ resource?(props: { resource: KoreCalendarResource; depth: number }): unknown }>();
+
+const calendar = useCalendarContext();
+const { text, colorOf } = calendar;
+const root = useTemplateRef('root');
+const lane = useTemplateRef('lane');
+const corner = useTemplateRef('corner');
+
+const isByDay = computed(() => props.layout.slotSeconds >= DAY);
+const template = computed(() => ({
+    gridTemplateColumns: `var(--kc-resource-col) minmax(calc(${props.layout.slots.length} * var(--kore-calendar-timeline-slot-min)), 1fr)`,
+}));
+
+const collapsed = shallowReactive(new Set<string>());
+const toggle = (key: string): void => void (collapsed.delete(key) || collapsed.add(key));
+const rows = computed(() => {
+    let isHidden = false;
+    return props.layout.rows.filter((row) => {
+        if (row.type === 'group') isHidden = collapsed.has(row.key);
+        return row.type === 'group' || !isHidden;
+    });
+});
+
+/** Lo que mide cada cosa, en píxeles: los tokens van en rem y se pueden cambiar. */
+const sizes = shallowRef({ row: 40, group: 40, event: 24 });
+const probes = useTemplateRef('probes');
+onMounted(() => {
+    const [row, group, event] = [...probes.value?.children ?? []].map((el) => el.getBoundingClientRect().height);
+    if (row && group && event) sizes.value = { row, group, event };
+});
+const heightOf = (row: TimelineRow): number =>
+    row.type === 'group' ? sizes.value.group : Math.max(sizes.value.row, props.layout.track(row).levels * (sizes.value.event + 2) + 6);
+const heights = computed(() => (rows.value.length > calendar.settings.virtualizeAfter ? rows.value.map(heightOf) : rows.value.map(() => 0)));
+const { isActive, from, to, before, rest, onScroll } = useRowWindow(root, () => heights.value, () => calendar.settings.virtualizeAfter);
+const visible = computed(() => rows.value.slice(from.value, to.value).map((row, i) => ({ row, index: from.value + i, track: row.type === 'group' ? null : props.layout.track(row) })));
+
+useInitialScroll(root, (el) => {
+    // Uno por días empieza por el principio, salvo que hoy quede fuera de la vista.
+    const start = isByDay.value ? 0 : (parseTime(calendar.settings.scrollTime) / (props.axis.end - props.axis.start)) * 100;
+    const at = Math.max(0, (props.layout.now ?? start) - 2);
+    const width = (lane.value?.offsetWidth ?? 0);
+    const target = (width * at) / 100;
+    if (isByDay.value && target < el.clientWidth - (corner.value?.offsetWidth ?? 0)) return;
+    el.scrollLeft = isRtl(el) ? -target : target;
+});
+
+const labelOf = ({ item }: { item: CalendarItem }): string => (item.allDay ? item.event.title : `${calendar.formatter.time(item.start)} ${item.event.title}`);
+</script>
+
+<template>
+    <div
+        ref="root"
+        role="table"
+        :aria-label="title"
+        :aria-rowcount="isActive ? rows.length + 1 : undefined"
+        class="kore-calendar-timeline kore-calendar-scroll relative w-full max-h-(--kore-calendar-max-height) overflow-auto rounded-kore-lg border border-kore-border bg-kore-surface text-kore-fg shadow-kore-xs"
+        :style="{ '--kc-slots': layout.slots.length }"
+        @scroll.passive="onScroll"
+    >
+        <div ref="probes" aria-hidden="true" class="invisible absolute w-0 overflow-hidden">
+            <div class="h-(--kore-calendar-timeline-row-min)" />
+            <div class="h-(--kore-calendar-timeline-group-height)" />
+            <div class="h-(--kore-calendar-event-height)" />
+        </div>
+        <div role="rowgroup" class="sticky top-0 z-30 w-max min-w-full bg-kore-surface">
+            <div role="row" class="grid border-b border-kore-border" :style="template">
+                <div ref="corner" role="columnheader" class="sticky start-0 z-10 truncate border-e border-kore-border bg-kore-surface px-3 py-2 text-xs font-medium text-kore-muted-fg">{{ text('resources') }}</div>
+                <div ref="lane" class="grid" :style="{ gridTemplateColumns: `repeat(${layout.slots.length}, minmax(0, 1fr))` }">
+                    <div
+                        v-for="(slot, i) in layout.slots"
+                        :key="i"
+                        role="columnheader"
+                        class="truncate border-s border-kore-border px-1.5 py-2 text-xs tabular-nums"
+                        :class="[
+                            slot.isDayStart && !isByDay ? 'font-medium text-kore-fg' : 'text-kore-muted-fg',
+                            isByDay && startOfDay(slot.at) === startOfDay(now) && 'kore-calendar-day-today',
+                        ]"
+                    >{{ isByDay || (slot.isDayStart && axis.end - axis.start > DAY) ? calendar.formatter.format(slot.at, 'dayHeader') : calendar.formatter.time(slot.at) }}</div>
+                </div>
+            </div>
+        </div>
+        <div role="rowgroup" class="w-max min-w-full">
+            <div v-if="before" aria-hidden="true" :style="{ height: `${before}px` }" />
+            <template v-for="{ row, index, track } in visible" :key="row.key">
+                <div v-if="row.type === 'group'" role="row" :aria-rowindex="isActive ? index + 2 : undefined" class="kore-calendar-timeline-group grid border-b border-kore-border bg-kore-muted/40" :style="template">
+                    <div role="rowheader" class="sticky start-0 z-[26] flex items-center bg-kore-muted px-2">
+                        <button
+                            type="button"
+                            :aria-expanded="!collapsed.has(row.key)"
+                            :aria-label="text('toggle_group', { group: row.label || text('form_no_resource') })"
+                            class="kore-calendar-target flex max-w-full items-center gap-1.5 rounded-kore-sm px-1 text-xs font-semibold kore-calendar-focus"
+                            @click="toggle(row.key)"
+                        >
+                            <ChevronDown class="size-3.5 shrink-0 transition-transform motion-reduce:transition-none" :class="collapsed.has(row.key) && '-rotate-90 rtl:rotate-90'" aria-hidden="true" />
+                            <span class="min-w-0 truncate" :title="row.label">{{ row.label || '—' }}</span>
+                            <span class="shrink-0 font-normal text-kore-muted-fg">{{ row.count }}</span>
+                        </button>
+                    </div>
+                    <div role="cell" aria-hidden="true" />
+                </div>
+                <div v-else role="row" :aria-rowindex="isActive ? index + 2 : undefined" class="kore-calendar-timeline-row grid border-b border-kore-border" :style="[template, { '--kc-levels': track!.levels }]">
+                    <div
+                        role="rowheader"
+                        class="sticky start-0 z-[26] flex min-w-0 items-center overflow-hidden border-e border-kore-border bg-kore-surface pe-2 text-sm"
+                        :style="{ paddingInlineStart: `${0.75 + (row.resource?.depth ?? 0)}rem` }"
+                    >
+                        <slot v-if="row.resource && $slots.resource" name="resource" :resource="row.resource.resource" :depth="row.resource.depth" />
+                        <template v-else>
+                            <span v-if="colorStyle(row.resource?.resource.color)" class="kore-calendar-dot me-2 size-2 shrink-0 rounded-full" :style="colorStyle(row.resource?.resource.color)" aria-hidden="true" />
+                            <span class="min-w-0 truncate" :title="row.resource?.resource.title ?? title">{{ row.resource?.resource.title ?? title }}</span>
+                        </template>
+                    </div>
+                    <div role="cell" class="kore-calendar-timeline-lane relative">
+                        <div v-for="closed in track!.closed" :key="closed.left" aria-hidden="true" class="kore-calendar-non-business kore-calendar-non-business-h" :style="{ '--kc-left': closed.left, '--kc-width': closed.width }" />
+                        <div
+                            v-for="band in backgroundsIn(backgrounds, axis, row.resource?.id)"
+                            :key="band.key"
+                            class="kore-calendar-background inset-y-0 truncate px-1.5 text-xs text-kore-muted-fg"
+                            :style="[{ insetInlineStart: `${band.from}%`, width: `${band.size}%` }, colorOf(band.item)]"
+                        >{{ band.item.event.title }}</div>
+                        <ul class="absolute inset-0">
+                            <li v-for="event in track!.events" :key="event.key" class="kore-calendar-timeline-slot" :style="{ '--kc-left': event.left, '--kc-width': event.width, '--kc-level': event.level }">
+                                <CalendarEvent :item="event.item" :is-start="event.isStart" :is-end="event.isEnd" class="h-full" :title="labelOf(event)" />
+                            </li>
+                        </ul>
+                        <div v-if="calendar.settings.nowIndicator && layout.now !== null" class="kore-calendar-now-vertical" :style="{ '--kc-left': layout.now }" aria-hidden="true" />
+                    </div>
+                </div>
+            </template>
+            <div v-if="rest > 0" aria-hidden="true" :style="{ height: `${rest}px` }" />
+        </div>
+    </div>
+</template>
