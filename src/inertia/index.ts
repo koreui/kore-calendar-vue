@@ -1,7 +1,9 @@
 /** `KoreCalendar` con el servidor: cambiar de vista o de fecha es una visita de Inertia y queda en la dirección. */
+import { useToast } from '@kore-ui/vue';
 import { visitAsync } from '@kore-ui/vue/inertia';
 import { router, usePage } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted, reactive, shallowRef } from 'vue';
+import { useCalendarSettings } from '../config';
 import type { KoreCalendarEvent } from '../data/events';
 import type { KoreCalendarResource } from '../data/resources';
 import type { KoreCalendarChange } from '../interaction/changes';
@@ -53,6 +55,8 @@ export type KoreCalendarVisit<Meta = unknown> = KoreCalendarPage<Meta> & {
  */
 export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<Meta>, options: KoreCalendarVisitOptions = {}): { readonly [K in keyof KoreCalendarVisit<Meta>]: KoreCalendarVisit<Meta>[K] } {
     const page = usePage();
+    const toast = useToast();
+    const settingsOf = useCalendarSettings();
     const { viewParam = 'view', dateParam = 'date' } = options;
     /** Lo que se ha pedido y aún no ha llegado: el calendario lo enseña ya. */
     const wanted = shallowRef<{ view?: KoreCalendarView; date?: string } | null>(null);
@@ -139,6 +143,8 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
                 // Si se cancela una visita que iba a dejar su paso en el historial, lo deja esta.
                 replace: replace && !(target && !target.replace),
                 onCancelToken: (token) => (cancel = token.cancel),
+                // Vuelve a los días que había: hay que decir por qué.
+                onNetworkError: () => void toast.error(settingsOf({}).messages.navigation_failed, { key: 'kore-calendar-navigation' }),
                 onFinish: (done) => {
                     if (visit !== last) return;
                     cancel = undefined;
@@ -161,6 +167,7 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
         const only = options.only ? { only: options.only } : {};
         await until(isIdle);
         let isCut = false;
+        let isOffline = false;
         saving++;
         try {
             await visitAsync((callbacks) => router.post(url.pathname + url.search, request as unknown as Parameters<typeof router.post>[1], {
@@ -169,18 +176,21 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
                 ...options.visit,
                 ...only,
                 ...callbacks,
+                onNetworkError: () => {
+                    isOffline = true;
+                },
                 onFinish: (visit) => {
-                    isCut = visit.interrupted;
+                    isCut = visit.interrupted || isOffline;
                     callbacks.onFinish();
                 },
             }));
         } catch (error) {
             if (!isCut) throw error;
-            // La ha cortado otra visita después de salir: puede haberse guardado. Se vuelve a preguntar.
+            // La ha cortado otra visita, o la red, después de salir: puede haberse guardado. Se vuelve a preguntar.
             await new Promise((resolve) => setTimeout(resolve));
             await until(isIdle);
             if (isAlive) await new Promise<void>((resolve) => router.reload({ ...only, onFinish: () => resolve() }));
-            throw new DOMException('', 'AbortError');
+            throw new DOMException(isOffline ? 'network' : '', 'AbortError');
         } finally {
             saving--;
             wake();

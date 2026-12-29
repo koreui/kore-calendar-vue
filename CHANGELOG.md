@@ -1,0 +1,13 @@
+# Changelog
+
+## Sin publicar
+
+- Las nueve vistas, los gestos con ratón, dedo y teclado, el formulario, las series y `useCalendarVisit()`.
+- Los eventos sin recurso tienen su fila o columna, y con el teclado se llevan de ella a una sala.
+- «+3» en una columna por horas tiene fondo y se lee encima de los eventos; el nombre de una sala ocupa hasta dos líneas.
+- Si se cae la red al guardar, avisa de que puede haberse guardado en vez de decir que falló. Si no se pueden pedir otros días, lo dice.
+- Quitar la fecha de fin quita la hora, y un título demasiado largo dice cuánto cabe. Se puede acabar justo a la hora en que cambia el reloj.
+- Un título que no es texto ya no tumba la página. Soltar fuera cancela y la rejilla no sigue desplazándose.
+- En Firefox, cerrar «+N más» pulsando fuera ya no elige el día de debajo.
+- En un cronograma de varios días, el nombre de cada evento dice también el día.
+- Requisitos: Vue 3.5.10 y Tailwind CSS 4.1.

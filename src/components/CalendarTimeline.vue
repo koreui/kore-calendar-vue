@@ -177,7 +177,7 @@ const bandsOf = (row: TimelineRow & { type: 'resource' }) =>
                             <div v-if="calendar.settings.nowIndicator && layout.now !== null" class="kore-calendar-now-vertical" :style="{ '--kc-left': layout.now, zIndex: isByDay ? 0 : undefined }" aria-hidden="true" />
                             <ul class="absolute inset-0">
                                 <li v-for="event in track!.events" :key="event.key" class="kore-calendar-timeline-slot" :style="{ '--kc-left': event.left, '--kc-width': event.width, '--kc-level': event.level }">
-                                    <CalendarEvent :item="event.item" :is-start="event.isStart" :is-end="event.isEnd" :bar="event.bar" class="h-full" />
+                                    <CalendarEvent :item="event.item" :is-start="event.isStart" :is-end="event.isEnd" :bar="event.bar" :dated="axis.end - axis.start > DAY" class="h-full" />
                                 </li>
                             </ul>
                             <CalendarPreview v-if="calendar.isInteractive" :lane="laneOf(row)" />

@@ -115,7 +115,11 @@ useInitialScroll(root, (el) => {
                             :class="group.span === 1 && 'justify-center'"
                             :style="{ gridColumn: `span ${group.span}` }"
                         >
-                            <span class="kore-calendar-sticky-label truncate">{{ calendar.settings.datesAboveResources ? calendar.formatter.format(group.column.date, 'dayHeader') : resourceTitle(group.column) }}</span>
+                            <span
+                                class="kore-calendar-sticky-label"
+                                :class="group.span === 1 ? 'line-clamp-2 break-words text-center' : 'truncate'"
+                                :title="calendar.settings.datesAboveResources ? undefined : resourceTitle(group.column)"
+                            >{{ calendar.settings.datesAboveResources ? calendar.formatter.format(group.column.date, 'dayHeader') : resourceTitle(group.column) }}</span>
                         </div>
                     </div>
                     <div role="row" class="grid" :style="template">

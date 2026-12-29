@@ -3,6 +3,7 @@
     "version": "0.1.0",
     "private": true,
     "description": "Calendario y recursos para Vue 3 e Inertia, con el aspecto de @kore-ui/vue",
+    "keywords": ["vue", "inertia", "calendar", "scheduler", "timeline", "laravel"],
     "license": "MIT",
     "type": "module",
     "sideEffects": [
@@ -11,6 +12,7 @@
     "files": [
         "dist",
         "docs",
+        "CHANGELOG.md",
         "theme",
         "THIRD-PARTY-NOTICES.md"
     ],
@@ -38,7 +40,8 @@
     "peerDependencies": {
         "@inertiajs/vue3": "^3.0.0",
         "@kore-ui/vue": "^0.1.0",
-        "vue": "^3.5.0"
+        "tailwindcss": "^4.1.0",
+        "vue": "^3.5.10"
     },
     "peerDependenciesMeta": {
         "@inertiajs/vue3": {

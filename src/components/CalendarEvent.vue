@@ -14,6 +14,8 @@ const props = withDefaults(defineProps<{
     isEnd?: boolean;
     /** En una sola línea. */
     short?: boolean;
+    /** Decir también el día a quien no ve la columna: en un cronograma de varios. */
+    dated?: boolean;
     /** Solo para verlo o abrirlo: en un panel no se puede arrastrar. */
     fixed?: boolean;
     /** En un cronograma, uno tan corto que su nombre va al lado: qué parte del ancho es él. */
@@ -29,7 +31,8 @@ const title = computed(() => calendar.titleOf(props.item));
 /** En un reloj de 12 horas, la hora ocupa el doble. */
 const isLongTime = computed(() => start.value.length > 5);
 /** Donde no cabe entero, al menos se lee al pasar el ratón. */
-const tooltip = computed(() => [time.value, title.value].filter(Boolean).join(' '));
+const day = computed(() => (props.dated ? calendar.formatter.format(props.item.start, 'dayHeader') : ''));
+const tooltip = computed(() => [day.value, time.value, title.value].filter(Boolean).join(' '));
 const barStyle = computed(() => props.bar && { '--kc-bar-from': props.bar.from, '--kc-bar-size': props.bar.size });
 const conflict = computed(() => calendar.conflictLabel(props.item));
 /** En una columna estrecha, arriba taparía el nombre. */
@@ -83,6 +86,7 @@ function onKeydown(event: KeyboardEvent): void {
         @keydown="onKeydown"
     >
         <span v-if="bar" class="kore-calendar-event-bar" aria-hidden="true" />
+        <span v-if="day" class="sr-only">{{ day }} </span>
         <component :is="calendar.eventSlot" v-if="calendar.eventSlot" :event="item.event" :time :look />
         <template v-else-if="look === 'dot'">
             <span class="kore-calendar-dot size-2 shrink-0 rounded-full" aria-hidden="true" />

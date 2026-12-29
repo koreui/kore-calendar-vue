@@ -89,7 +89,9 @@ Si cambias `firstDay`, `hiddenDays`, `fixedWeeks` o `weekNumbers`, pon lo mismo 
 | `color` | Un token (`primary`, `success`, `chart-1` a `chart-8`…) o un color CSS. Sin él, el de su recurso |
 | `url` | Se pinta como enlace. Solo relativas, `http`, `https`, `mailto` y `tel` |
 | `display` | `background` tiñe su hueco y no ocupa sitio (por días, solo si los cubre enteros); `none` no se pinta; `block` y `list-item` fijan el aspecto en el mes |
-| `canMove`, `canResize` | Si se puede cambiar este, digan lo que digan las reglas |
+| `canMove`, `canResize`, `canEdit` | Si se puede mover, estirar o editar este, digan lo que digan las reglas |
+| `recurring`, `seriesId` | Es una fecha de una serie, y de cuál salió si se ha cambiado. Los pone Rust |
+| `hasEnd` | `false`: su `end` es el que se le supone. Lo pone Rust |
 | `overlap` | `false`: no admite otro encima |
 | `groupId` | Los del mismo grupo se pueden solapar entre sí |
 | `conflictsWith`, `conflictCount` | Las claves de los primeros que se le solapan, y cuántos son si no van todos. Los pone Rust con `Calendar::highlight_conflicts()` |
@@ -99,7 +101,11 @@ Uno que no se entiende se salta, con un aviso en desarrollo.
 
 ## Recursos
 
-`{ id, title, group, color, order, parentId, businessHours, meta }`. Las vistas por recurso y los cronogramas solo se ofrecen si hay alguno. `group` los junta en grupos que se pliegan y `parentId` los sangra.
+```vue
+<KoreCalendar :events="eventos" :resources="[{ id: 1, title: 'Sala Norte' }]" view="resource-day" />
+```
+
+Cada uno es `{ id, title, group, color, order, parentId, businessHours, meta }`, y un evento dice los suyos en `resourceIds`. Las vistas por recurso y los cronogramas solo se ofrecen si hay alguno. `group` los junta en grupos que se pliegan y `parentId` los sangra.
 
 En un cronograma por días, cada evento ocupa enteros los suyos; por horas mide lo que dura, y si es corto lleva el nombre al lado. Donde no caben la hora y el nombre, se queda el nombre. Cada ranura mide como poco lo que ocupa su rótulo. Con más de 100 filas (`virtualizeAfter`), el cronograma solo pinta las que se ven.
 
@@ -123,7 +129,7 @@ En el navegador basta con decir qué se puede y recoger los eventos nuevos:
 | `withinHours`, `createWithinHours` | `false` | Solo dentro del horario |
 | `validFrom`, `validUntil` | — | Los límites |
 
-Para guardarlo en algún sitio, `action` recibe el cambio. El evento se ve ya en su destino, atenuado; si la promesa falla, vuelve, con el mensaje del error en un aviso. Varios seguidos se guardan de uno en uno. Si `action` escribe en la lista lo que dijo el servidor, eso es lo que queda. Con un `AbortError` el evento vuelve sin decir que ha fallado: es para cuando no se sabe si llegó.
+Para guardarlo en algún sitio, `action` recibe el cambio. El evento se ve ya en su destino, atenuado; si la promesa falla, vuelve, con el mensaje del error en un aviso. Varios seguidos se guardan de uno en uno. Si `action` escribe en la lista lo que dijo el servidor, eso es lo que queda. Con un `AbortError` el evento vuelve sin decir que ha fallado: es para cuando no se sabe si llegó. `useCalendarVisit` lo hace si se corta la conexión, vuelve a pedir los eventos y avisa.
 
 ```ts
 const guardar = ({ event, start, end, resourceIds }: KoreCalendarChange) => api.patch(`/citas/${event.id}`, { start, end, resourceIds });
@@ -206,6 +212,8 @@ Con una `ref` se abre desde fuera: `create({ start: '2026-10-12 09:00' })`, sin 
 
 | Prop | De fábrica | |
 |---|---|---|
+| `events`, `resources` | `[]` | [Eventos](#eventos) y [recursos](#recursos) |
+| `view`, `date` | `month`, hoy | Con `v-model`. `month`, `week`, `day`, `list`, `resource-day`, `resource-week`, `timeline-day`, `timeline-week` o `timeline-month` |
 | `views` | las nueve | Las que se pueden elegir, en ese orden |
 | `mobileView` | — | Con cuál se abre en una pantalla estrecha |
 | `rules`, `form`, `action`, `undoable` | — | [Cambiar eventos](#cambiar-eventos) |

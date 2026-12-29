@@ -165,7 +165,7 @@ export function useCalendarChanges(settings: ChangeSettings) {
             end: write(to.end, to.allDay),
             allDay: to.allDay,
             resourceIds: to.resourceIds.map((id) => event.resourceIds?.find((own) => String(own) === id) ?? settings.resourceId(id)),
-            title: event.title ?? '',
+            title: String(event.title ?? ''),
             color: event.color ?? null,
             request,
         };
@@ -266,7 +266,11 @@ export function useCalendarChanges(settings: ChangeSettings) {
             settings.onChange(change);
             return true;
         } catch (error) {
-            if (isAborted(error)) return false;
+            if (isAborted(error)) {
+                // Sin conexión: puede haberse guardado.
+                if ((error as DOMException).message === 'network') toast.warning(text('form_unknown'), { key: 'kore-calendar-unknown' });
+                return false;
+            }
             const titles = { move: 'move_rejected', resize: 'resize_rejected', undo: 'undo_failed' } as const;
             refuse(titles[type], readRejection(error));
             settings.onError(error, change);

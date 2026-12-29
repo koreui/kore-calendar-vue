@@ -115,7 +115,9 @@ export const es = {
     "form_repeat_weekend": "Empieza en fin de semana: elige un día de lunes a viernes",
     "form_unknown": "Se cortó antes de que respondiera el servidor. Comprueba si se ha guardado antes de repetirlo.",
     "untitled": "(Sin título)",
-    "form_skipped": "Esa hora no existe ese día: el reloj se adelanta"
+    "form_skipped": "Esa hora no existe ese día: el reloj se adelanta",
+    "form_too_long": "No puede pasar de :max caracteres",
+    "navigation_failed": "No se pudieron cargar esos días. Comprueba la conexión."
 };
 
 export type KoreCalendarMessages = Record<keyof typeof es, string>;

@@ -4,7 +4,7 @@
  * Mientras dura no se mueve ningún evento: cada carril pinta su trozo de `preview`. Los datos
  * cambian al soltar.
  */
-import { computed, nextTick, onBeforeUnmount, onDeactivated, shallowRef, watch, type Ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, shallowRef, watch, type Ref } from 'vue';
 import { isRtl } from '../composables/roving-cells';
 import type { CalendarItem } from '../data/events';
 import { addDays, DAY, startOfDay, weekdayOf, type Marker } from '../time/marker';
@@ -82,6 +82,8 @@ export function useCalendarGestures(settings: GestureSettings) {
     let drag: Drag | null = null;
     let grab: Grab | null = null;
     let suppressClick = false;
+    /** Había algo abierto encima al empezar a pulsar. Firefox lo esconde antes de que llegue `onPointerdown`. */
+    let wasCovered = false;
 
     const itemOf = (key: string | null): CalendarItem | undefined => (key === null ? undefined : settings.find(key));
 
@@ -156,7 +158,8 @@ export function useCalendarGestures(settings: GestureSettings) {
         const { low, high } = drag;
         const allows = (axis: 'x' | 'y', way: number): boolean =>
             (axis === 'x' || y) && (way < 0 ? high[axis] - drag![axis] : drag![axis] - low[axis]) > SLOP;
-        if (scrollAtEdge(settings.root.value!.querySelector('.kore-calendar-scroll') ?? settings.root.value!, drag.x, drag.y, allows)) update();
+        // Ya está fuera: soltar ahí cancela, y la rejilla no tiene adónde ir.
+        if (!drag.isOut && scrollAtEdge(settings.root.value!.querySelector('.kore-calendar-scroll') ?? settings.root.value!, drag.x, drag.y, allows)) update();
         drag.frame = requestAnimationFrame(loop);
     }
 
@@ -184,6 +187,14 @@ export function useCalendarGestures(settings: GestureSettings) {
         return box?.width && (isRtl(eventEl) ? x >= box.right : x <= box.left) ? handle : null;
     }
 
+    /** En `window`, antes que quien cierra los paneles desde el documento. */
+    function onPress(): void {
+        // El velo de carga está siempre en la página, escondido y con un texto de 1 px para el
+        // lector de pantalla: cuenta lo que se ve dentro.
+        wasCovered = [...document.querySelectorAll('[data-kore-layer]:not([role=region])')]
+            .some((layer) => !layer.contains(settings.root.value) && [...layer.children].some((child) => child.getBoundingClientRect().height > 1));
+    }
+
     function onPointerdown(event: PointerEvent): void {
         const root = settings.root.value;
         const origin = event.target as HTMLElement;
@@ -204,11 +215,7 @@ export function useCalendarGestures(settings: GestureSettings) {
             else return;
         } else {
             // Con un menú o el panel de «+N más» abiertos, pulsar fuera solo los cierra.
-            // El velo de carga está siempre en la página, escondido y con un texto de 1 px para el
-            // lector de pantalla: cuenta lo que se ve dentro.
-            const isCovered = [...document.querySelectorAll('[data-kore-layer]:not([role=region])')]
-                .some((layer) => !layer.contains(root) && [...layer.children].some((child) => child.getBoundingClientRect().height > 1));
-            if (!rules.creatable || isCovered || control || !origin.closest('[data-kore-lane]')) return;
+            if (!rules.creatable || wasCovered || control || !origin.closest('[data-kore-lane]')) return;
             type = 'select';
         }
         const from = hitAt(event.clientX, event.clientY);
@@ -354,11 +361,13 @@ export function useCalendarGestures(settings: GestureSettings) {
             if (next && settings.board().rules.resourceEditable) held.resource = next;
             return;
         }
-        if (isSide && held.resource !== null && lane.kind !== 'timeline') {
-            // Por recurso, la columna de al lado es otra sala u otro día.
-            const columns = settings.columns();
+        const columns = isSide && lane.kind !== 'timeline' ? settings.columns() : [];
+        if (columns.some(({ resource }) => resource !== null)) {
+            // Por recurso, la columna de al lado es otra sala u otro día. La de «Sin recurso» va detrás de las salas de su día.
             const day = held.start - (held.start % DAY);
-            const next = columns[columns.findIndex(({ date, resource }) => date === day && resource === held.resource) + way];
+            const next = held.resource === null
+                ? (way < 0 ? columns.findLast(({ date }) => date === day) : undefined)
+                : columns[columns.findIndex(({ date, resource }) => date === day && resource === held.resource) + way];
             if (!next || (next.resource !== held.resource && !settings.board().rules.resourceEditable)) return;
             held.resource = next.resource;
             return shift(next.date - day);
@@ -482,6 +491,8 @@ export function useCalendarGestures(settings: GestureSettings) {
         dropLost();
     }, { flush: 'post' });
     onDeactivated(cancel);
+    onMounted(() => window.addEventListener('pointerdown', onPress, true));
+    onBeforeUnmount(() => window.removeEventListener('pointerdown', onPress, true));
     onBeforeUnmount(cancel);
 
     return {

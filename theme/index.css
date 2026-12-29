@@ -133,6 +133,22 @@
     display: none;
 }
 
+/* En una columna por horas va encima de los eventos y mide un tercio: con fondo, y solo «+3». */
+.kore-calendar-timed .kore-calendar-more-long {
+    display: none;
+}
+
+.kore-calendar-timed .kore-calendar-more-short {
+    display: inline;
+}
+
+.kore-calendar-timed .kore-calendar-hit {
+    padding-inline: 0.125rem;
+    text-align: center;
+    background: var(--kore-surface);
+    box-shadow: 0 0 0 1px var(--kore-border);
+}
+
 @container kore-calendar-month (max-width: 40rem) {
     .kore-calendar-more-long {
         display: none;

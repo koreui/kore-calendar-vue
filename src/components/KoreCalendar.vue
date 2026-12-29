@@ -23,7 +23,7 @@ import { useReadableStack } from '../composables/readable-stack';
 import { useCalendarSettings, type KoreCalendarSettings } from '../config';
 import { readEvents, type CalendarItem, type KoreCalendarEvent } from '../data/events';
 import { eventOrder } from '../data/order';
-import { readResources, type KoreCalendarResource } from '../data/resources';
+import { readResources, withoutResource, type KoreCalendarResource } from '../data/resources';
 import { createFormatter } from '../format';
 import { useCalendarChanges, type KoreCalendarChange, type KoreCalendarScope } from '../interaction/changes';
 import { useCalendarGestures } from '../interaction/gestures';
@@ -37,6 +37,7 @@ import { layoutTimeline } from '../layout/timeline';
 import { replaceText } from '../text';
 import { parseHours, parseTime, type KoreBusinessHours } from '../time/hours';
 import { DAY, formatDate, MINUTE, parseMarker, secondsOfDay, startOfDay, type Marker } from '../time/marker';
+import { intersects } from '../time/range';
 import { isSkipped } from '../time/zone';
 import { KORE_CALENDAR_VIEWS, viewRange, type KoreCalendarView } from '../time/view';
 import CalendarForm from './CalendarForm.vue';
@@ -160,7 +161,7 @@ const hours = computed(() => parseHours(props.businessHours));
 
 const text: CalendarContext['text'] = (key, values = {}) => replaceText(resolved.value.messages[key], values);
 
-const titleOf: CalendarContext['titleOf'] = ({ event }) => (event.title?.trim() ? event.title : text('untitled'));
+const titleOf: CalendarContext['titleOf'] = ({ event }) => (String(event.title ?? '').trim() ? String(event.title) : text('untitled'));
 
 const rules = computed(() => resolveRules(props.rules, {
     slotMinutes: settings.value.slotMinutes,
@@ -232,7 +233,9 @@ const slotSpan = computed(() => {
     return { min, max };
 });
 
-const readableStack = useReadableStack(root, () => range.value.days.length * (view.value.startsWith('resource-') ? Math.max(1, nodes.value.length) : 1));
+/** Su columna también ocupa. */
+const hasUnassigned = computed(() => settings.value.showUnassigned && withoutResource(items.value, nodes.value).some((item) => range.value.days.some((day) => intersects(item, { start: day, end: day + DAY }))));
+const readableStack = useReadableStack(root, () => range.value.days.length * (view.value.startsWith('resource-') ? Math.max(1, nodes.value.length + Number(hasUnassigned.value)) : 1));
 
 const layout = computed(() => {
     const own = settings.value;

@@ -56,10 +56,14 @@ describe('los que no tienen recurso', () => {
         expect(filas()).toEqual(['Sala A', 'Sala B']);
     });
 
-    it('salen en su columna, y desde ella se les da una sala', async () => {
+    it('salen en su columna, y el teclado los lleva desde ella a la última sala del mismo día', async () => {
         montar({ events: eventos, resources: recursos, view: 'resource-day', rules: { editable: true } });
         expect(wrapper!.findAll('[role=columnheader]').map((el) => el.text()).join()).toContain('Sin recurso');
         expect(document.querySelectorAll('[data-kore-event="2:' + parseMarker('2026-10-14 09:00') + '"]')).toHaveLength(1);
+        const el = evento('Suelto');
+        el.focus();
+        await tecla(el, ' ', 'ArrowLeft', 'Enter');
+        await vi.waitFor(() => expect(props.events.find((e: any) => e.id === 2)).toMatchObject({ resourceIds: ['b'], start: expect.stringContaining('2026-10-14') }));
     });
 
     it('un fondo de una sala no tiñe la suya', () => {
@@ -196,4 +200,37 @@ it('soltarlo fuera del calendario lo deja donde estaba', async () => {
     raton('pointermove', window, 350, 330);
     raton('pointerup', window, 350, 330);
     await vi.waitFor(() => expect(props.onChange).toHaveBeenCalledOnce());
+});
+
+describe('tercer repaso', () => {
+    it('un título que no es texto se escribe, y no tumba la página', async () => {
+        montar({ events: [{ id: 1, title: 101, start: '2026-10-14 09:00', end: '2026-10-14 11:00' }], view: 'week', rules: { editable: true }, form: true });
+        expect(evento('101')).toBeTruthy();
+        evento('101').click();
+        await vi.waitFor(() => expect(document.querySelector<HTMLInputElement>('input[name=title]')?.value).toBe('101'));
+    });
+
+    it('quitar la fecha de fin quita también la hora', async () => {
+        montar({ events: [{ id: 1, title: 'Uno', start: '2026-10-14 09:00', end: '2026-10-14 11:00' }], view: 'week', rules: { editable: true }, form: true });
+        evento('Uno').click();
+        await vi.waitFor(() => expect(document.querySelector('input[name=end_time]')).toBeTruthy());
+        const valor = (name: string) => document.querySelector<HTMLInputElement>(`input[name=${name}]`)?.value ?? '';
+        expect(valor('end_time')).toContain('11:00');
+        const campo = document.querySelector('input[name=end]')!.closest('.kore-field') ?? document.querySelector('input[name=end]')!.parentElement!;
+        (campo.querySelector('button[aria-label="Limpiar"]') as HTMLElement).click();
+        await nextTick();
+        await nextTick();
+        expect([valor('end'), valor('end_time')]).toEqual(['', '']);
+    });
+
+    it('un título larguísimo dice cuánto cabe', async () => {
+        montar({ events: [], view: 'week', rules: { editable: true, creatable: true }, form: true });
+        boton('Nuevo evento').click();
+        await vi.waitFor(() => expect(document.querySelector('input[name=title]')).toBeTruthy());
+        const campo = document.querySelector<HTMLInputElement>('input[name=title]')!;
+        campo.value = 'a'.repeat(300);
+        campo.dispatchEvent(new Event('input', { bubbles: true }));
+        campo.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await vi.waitFor(() => expect(document.body.textContent).toContain('255'));
+    });
 });

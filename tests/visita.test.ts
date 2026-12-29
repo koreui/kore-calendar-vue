@@ -1,4 +1,5 @@
 /** `useCalendarVisit`: varias visitas a la vez. */
+import { createKoreUi } from '@kore-ui/vue';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { defineComponent, reactive } from 'vue';
@@ -42,14 +43,16 @@ vi.mock('@inertiajs/vue3', () => {
 
 const datos = (): KoreCalendarPage => ({ view: 'month', date: '2026-10-14 00:00:00', events: [] });
 let montado: VueWrapper | undefined;
+let kore: ReturnType<typeof createKoreUi>;
 function montar(...opciones: KoreCalendarVisitOptions[]) {
     const citas: ReturnType<typeof useCalendarVisit>[] = [];
+    kore = createKoreUi();
     montado = mount(defineComponent({
         setup() {
             citas.push(...opciones.map((o) => useCalendarVisit(datos, o)));
             return () => null;
         },
-    }));
+    }), { global: { plugins: [kore] } });
     return citas;
 }
 const veta = (event: Event): void => void (isVetada && event.preventDefault());
@@ -184,4 +187,27 @@ it('un error del servidor sí falla, y no deja esperando a nadie', async () => {
     expect(await hecho).toBe('No');
     await flushPromises();
     expect(metodos()).toEqual(['post', 'get']);
+});
+
+it('si se cae la red al guardar, no dice que falló: puede haberse guardado', async () => {
+    const [a] = montar({ action: '/guardar', only: ['a'] });
+    const hecho = a!.action!(mueve).catch((error: Error) => [error.name, error.message]);
+    await flushPromises();
+    visitas[0]!.options.onNetworkError(new Error('Network error'));
+    acaba(visitas[0]!);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(metodos()).toEqual(['post', 'reload']);
+    acaba(visitas[1]!);
+    expect(await hecho).toEqual(['AbortError', 'network']);
+});
+
+it('si no se pueden pedir otros días, lo dice', async () => {
+    const [a] = montar({});
+    const error = vi.spyOn(kore.toast, 'error');
+    a!['onUpdate:date']('2026-11-01');
+    await flushPromises();
+    visitas[0]!.options.onNetworkError(new Error('Network error'));
+    acaba(visitas[0]!);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('conexión'), expect.anything());
+    expect(a!.date).toBe('2026-10-14 00:00:00');
 });

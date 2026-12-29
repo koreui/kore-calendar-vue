@@ -2,7 +2,7 @@
 /** El formulario de un evento. Sigue abierto hasta que se guarda: si no se puede, dice por qué. */
 import { KoreAlert, KoreButton, KoreDatepicker, KoreInput, KoreModal, KoreSelect, KoreTimePicker, KoreToggle, provideKoreErrors, type KoreErrorBag } from '@kore-ui/vue';
 import { Ban } from '@lucide/vue';
-import { computed, nextTick, reactive, ref, shallowRef, toRaw, useId, useTemplateRef } from 'vue';
+import { computed, nextTick, reactive, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue';
 import { colorStyle, cssColor } from '../color';
 import { useCalendarContext } from '../composables/calendar-context';
 import type { CalendarItem } from '../data/events';
@@ -67,6 +67,10 @@ const colors = computed(() => {
         ...COLORS.map((value) => ({ value: value as string, label: text(`color_${value.replace('-', '_')}` as keyof KoreCalendarMessages) })),
     ];
 });
+// Sin fecha de fin no hay hora de fin. Al revés no: puede estar cambiándola.
+watch(() => fields.endDate, (date) => {
+    if (!date && !fields.allDay) fields.endTime = null;
+});
 const REPEATS = ['day', 'weekday', 'week', 'month', 'year'] as const;
 const repeats = REPEATS.map((value) => ({ value, label: text(`repeat_${value}`) }));
 const rooms = computed(() => props.resources.map(({ id: value, resource }) => ({ value, label: resource.title })));
@@ -84,16 +88,19 @@ function setAllDay(value?: boolean | null): void {
 function check(): Draft | null {
     // Una hora de fin sin fecha es ese mismo día.
     if (!fields.allDay && fields.endTime && !fields.endDate) fields.endDate = fields.startDate;
+    // Y quitar la de un evento de un solo día es dejarlo sin final.
+    if (!fields.allDay && !fields.endTime && fields.endDate === fields.startDate) fields.endDate = null;
     const { start, end } = readSpan(fields, props.opened);
     const found: KoreErrorBag = {};
     const title = fields.title.trim();
     if (!title) found.title = text('form_required');
-    else if ([...title].length > TITLE_MAX) found.title = text('form_invalid');
+    else if ([...title].length > TITLE_MAX) found.title = text('form_too_long', { max: TITLE_MAX });
     if (!fields.startDate) found.start = text('form_required');
     else if (!fields.allDay && !fields.startTime) found.start_time = text('form_required');
     if (fields.endDate && !fields.allDay && !fields.endTime) found.end_time = text('form_required');
     if (!fields.allDay && start !== null && start !== props.item?.start && props.isSkipped(start)) found.start_time = text('form_skipped');
-    if (!fields.allDay && end !== null && end !== props.item?.end && props.isSkipped(end)) found.end_time = text('form_skipped');
+    // Acabar justo cuando cambia la hora sí se puede: el minuto de antes existe.
+    if (!fields.allDay && end !== null && end !== props.item?.end && props.isSkipped(end) && props.isSkipped(end - 60)) found.end_time = text('form_skipped');
     if (start !== null && end !== null && (fields.allDay ? end <= start : end < start)) {
         found[fields.allDay || fields.endDate !== fields.startDate ? 'end' : 'end_time'] = text('form_end_before_start');
     }

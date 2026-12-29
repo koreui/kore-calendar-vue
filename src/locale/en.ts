@@ -117,5 +117,7 @@ export const en: KoreCalendarMessages = {
     "form_repeat_weekend": "It starts on a weekend: choose a day from Monday to Friday",
     "form_unknown": "The connection dropped before the server replied. Check whether it was saved before trying again.",
     "untitled": "(Untitled)",
-    "form_skipped": "That time does not exist on that day: the clocks go forward"
+    "form_skipped": "That time does not exist on that day: the clocks go forward",
+    "form_too_long": "It cannot exceed :max characters",
+    "navigation_failed": "Those days could not be loaded. Check your connection."
 };
