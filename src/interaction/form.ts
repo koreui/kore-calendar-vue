@@ -72,9 +72,20 @@ export function shiftStart(fields: FormFields, to: Pick<FormFields, 'startDate' 
     if (!allDay) fields.endTime = time;
 }
 
+/** Al pasar a día completo, uno que acaba a las 00:00 no ocupa el día que empieza entonces. */
+export function dropMidnight(fields: FormFields): void {
+    if (fields.endTime !== '00:00' || !fields.startDate || !fields.endDate || fields.endDate <= fields.startDate) return;
+    fields.endDate = split(addDays(parseMarker(fields.endDate)!, -1))[0];
+}
+
 /** Al dejar de ser de día completo hace falta una hora. */
 export function giveTimes(fields: FormFields, time: string, seconds: number): void {
-    if (fields.startTime || !fields.startDate) return;
+    if (!fields.startDate) return;
+    if (fields.startTime) {
+        // La que tenía antes: las 00:00 vuelven a ser las del día siguiente.
+        if (fields.endTime === '00:00' && fields.endDate) fields.endDate = split(addDays(parseMarker(fields.endDate)!, 1))[0];
+        return;
+    }
     fields.startTime = time;
     if (!fields.endDate || fields.endTime) return;
     const start = readAt(fields.startDate, time, false);

@@ -3,7 +3,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, reactive } from 'vue';
 import { KoreCalendar } from '../src';
-import { fieldsOf, giveTimes, readSpan, shiftStart } from '../src/interaction/form';
+import { dropMidnight, fieldsOf, giveTimes, readSpan, shiftStart } from '../src/interaction/form';
 import { parseMarker } from '../src/time/marker';
 
 const eventos = [
@@ -74,7 +74,7 @@ describe('editar', () => {
         expect(document.querySelector<HTMLInputElement>('form input[type=radio]:checked')!.value).toBe('#ff0000');
         await escribir('  Diaria ');
         await guardar();
-        expect(props.events[0]).toMatchObject({ id: 1, title: 'Diaria', start: '2026-10-12 09:07:30', end: '2026-10-12 09:30', color: '#ff0000', meta: { sala: 'A' } });
+        expect(props.events[0]).toMatchObject({ id: 1, title: 'Diaria', start: '2026-10-12 09:07:30', end: '2026-10-12 09:30:00', color: '#ff0000', meta: { sala: 'A' } });
         expect(props.onChange.mock.calls[0][0]).toMatchObject({ type: 'edit', title: 'Diaria', request: { action: 'edit', key: '1:1791796050', title: 'Diaria', start: '2026-10-12 09:07:30', end: '2026-10-12 09:30', resourceId: null, color: '#ff0000' } });
         await vi.waitFor(() => expect(document.querySelector('form')).toBeNull());
         await vi.waitFor(() => expect(document.body.textContent).toContain('«Diaria» guardado'));
@@ -87,7 +87,7 @@ describe('editar', () => {
         await escribir('Taller 2');
         await guardar();
         const { title, end, resourceIds } = props.events[2];
-        expect({ title, end, resourceIds }).toEqual({ title: 'Taller 2', end: null, resourceIds: ['a', 'b'] });
+        expect({ title, end, resourceIds }).toEqual({ title: 'Taller 2', end: undefined, resourceIds: ['a', 'b'] });
         expect(props.onChange.mock.calls[0][0].request.end).toBeNull();
     });
 
@@ -242,4 +242,97 @@ it('en la agenda también se abre', async () => {
     montar({ view: 'list' });
     await abrir('Daily');
     expect(document.querySelector('form')).toBeTruthy();
+});
+
+describe('lo que encontró la revisión', () => {
+    it('sin servidor no pisa lo que ha cambiado mientras tanto, y si ya no está lo dice', async () => {
+        montar();
+        await abrir('Daily');
+        props.events = props.events.map((e: any) => (e.id === 1 ? { ...e, color: 'info', start: '2026-10-12 08:00' } : e));
+        await nextTick();
+        await escribir('Diaria');
+        await guardar();
+        expect(props.events[0]).toMatchObject({ title: 'Diaria', color: 'info', start: '2026-10-12 08:00' });
+        await vi.waitFor(() => expect(document.querySelector('form')).toBeNull());
+
+        await abrir('Diaria');
+        props.events = props.events.slice(1);
+        await escribir('Otra');
+        await guardar();
+        expect(document.querySelector('form')!.textContent).toContain('ya no está disponible');
+        expect(campo('title').value).toBe('Otra');
+    });
+
+    it('sin servidor, «Todos» cambia todas las fechas, y «Este y los siguientes» desde la suya', async () => {
+        for (const [alcance, cuantas] of [['Todos los eventos', 3], ['Este y los siguientes', 2]] as const) {
+            montar();
+            calendario.edit('s:2');
+            await flushPromises();
+            await escribir('Yoga');
+            await guardar();
+            boton(alcance).click();
+            await flushPromises();
+            expect(props.events.filter((e: any) => e.title === 'Yoga').map((e: any) => e.start)).toHaveLength(cuantas);
+            expect(props.events[4].start).toBe('2026-10-14 16:00');
+            wrapper!.unmount();
+            document.body.innerHTML = '';
+        }
+    });
+
+    it('un error de un campo que no está se dice arriba, junto al de otro que sí', async () => {
+        const errors = { title: 'Ya hay uno igual.', 'meta.telefono': 'Falta el teléfono.', start_time: 'Muy pronto.' };
+        montar({ action: () => Promise.reject(Object.assign(new Error('Ya hay uno igual.'), { errors })) });
+        await abrir('Feria');
+        await escribir('Otra');
+        await guardar();
+        const aviso = [...document.querySelectorAll('form [role="alert"]')].map((el) => el.textContent!.trim());
+        expect(aviso).toContain('Falta el teléfono. Muy pronto.');
+        expect(document.querySelector('form')!.textContent!.split('Ya hay uno igual.')).toHaveLength(2);
+    });
+
+    it('si se corta a medias no dice que ha fallado', async () => {
+        montar({ action: () => Promise.reject(Object.assign(new Error('x'), { name: 'AbortError' })) });
+        await abrir('Daily');
+        await escribir('Otra');
+        await guardar();
+        expect(document.querySelector('form')!.textContent).toContain('Comprueba si se ha guardado');
+        expect(props.onActionError).not.toHaveBeenCalled();
+    });
+
+    it('«de lunes a viernes» no empieza en sábado', async () => {
+        montar({ form: { repeat: true } });
+        calendario.create({ start: '2026-10-17 09:00' });
+        await flushPromises();
+        await escribir('Clase');
+        wrapper!.findAllComponents(KoreSelect as any).find((s: any) => s.props('name') === 'repeat')!.vm.$emit('update:modelValue', 'weekday');
+        await nextTick();
+        await guardar();
+        expect(document.querySelector('form')!.textContent).toContain('Empieza en fin de semana');
+        expect(props.onChange).not.toHaveBeenCalled();
+    });
+
+    it('hasta las 00:00, al pasar a día completo ocupa un día, y al volver recupera su hora', () => {
+        const campos = fieldsOf({ start: parseMarker('2026-10-14 22:00')!, end: parseMarker('2026-10-15')!, allDay: false, resourceId: null });
+        dropMidnight(campos);
+        expect(campos.endDate).toBe('2026-10-14');
+        giveTimes(campos, '08:00', 3600);
+        expect(campos).toMatchObject({ startTime: '22:00', endDate: '2026-10-15', endTime: '00:00' });
+    });
+
+    it('las horas se escriben como en el calendario', async () => {
+        montar({ locale: 'en-US' });
+        await abrir('Clase');
+        expect(document.querySelector('form')!.textContent).toMatch(/4:00\sPM|04:00\sPM/);
+    });
+
+    it('al eliminarlo, el foco va a su día', async () => {
+        montar({ view: 'month' });
+        evento('Daily').focus();
+        await abrir('Daily');
+        boton('Eliminar').click();
+        await flushPromises();
+        boton('Eliminar', dialogo('¿Eliminar')!).click();
+        await flushPromises();
+        await vi.waitFor(() => expect(document.activeElement!.textContent).toContain('12 de octubre'));
+    });
 });

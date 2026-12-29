@@ -8,10 +8,10 @@ import { useCalendarContext } from '../composables/calendar-context';
 import type { CalendarItem } from '../data/events';
 import type { ResourceNode } from '../data/resources';
 import type { FormFailure, KoreCalendarDraft, KoreCalendarRepeat } from '../interaction/changes';
-import { fieldsOf, giveTimes, readSpan, shiftStart, type FormStart } from '../interaction/form';
+import { dropMidnight, fieldsOf, giveTimes, readSpan, shiftStart, type FormStart } from '../interaction/form';
 import { TITLE_MAX, type Draft } from '../interaction/rules';
 import type { KoreCalendarMessages } from '../locale/es';
-import { formatDate, startOfDay } from '../time/marker';
+import { formatDate, startOfDay, weekdayOf } from '../time/marker';
 
 const props = defineProps<{
     /** `null`: es nuevo. */
@@ -43,11 +43,17 @@ const meta = reactive<Record<string, any>>(JSON.parse(JSON.stringify(props.item?
 const errors = shallowRef<KoreErrorBag>({});
 const reason = shallowRef('');
 provideKoreErrors(errors);
-const fail = (all: KoreErrorBag, why = ''): void => {
+async function fail(all: KoreErrorBag, why = ''): Promise<void> {
     errors.value = all;
-    reason.value = why;
-    void nextTick(() => form.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
-};
+    reason.value = '';
+    await nextTick();
+    // Un error puede ser de un campo que no se ve, o que no está: ese se dice arriba.
+    const shown = form.value?.textContent ?? '';
+    const messages = Object.values(all).flatMap((error) => (Array.isArray(error) ? error[0] : error) || []);
+    const lost = messages.filter((message) => !shown.includes(message.trim()));
+    reason.value = messages.length ? [...new Set(lost)].join(' ') : why;
+    form.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+}
 
 const COLORS = ['primary', 'success', 'warning', 'destructive', 'info', 'chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5', 'chart-6', 'chart-7', 'chart-8'] as const;
 /** El suyo, si no es de la lista: sin él, guardar lo borraría. */
@@ -63,11 +69,14 @@ const REPEATS = ['day', 'weekday', 'week', 'month', 'year'] as const;
 const repeats = REPEATS.map((value) => ({ value, label: text(`repeat_${value}`) }));
 const rooms = computed(() => props.resources.map(({ id: value, resource }) => ({ value, label: resource.title })));
 const hasRepeat = computed(() => props.withRepeat && !props.item?.event.recurring);
+/** Como las escribe el calendario: `3:00 PM` o `15:00`. */
+const timeFormat = computed(() => (new Intl.DateTimeFormat(settings.locale, settings.formats.time ?? { hour: 'numeric' }).resolvedOptions().hour12 ? '12' : '24'));
 const picker = computed(() => ({ locale: settings.locale, startOfWeek: settings.firstDay, placeholder: text('form_pick_date') }));
 
 function setAllDay(value?: boolean | null): void {
     fields.allDay = Boolean(value);
-    if (!value) giveTimes(fields, settings.scrollTime.slice(0, 5).padStart(5, '0'), settings.defaultMinutes * 60);
+    if (value) dropMidnight(fields);
+    else giveTimes(fields, settings.scrollTime.slice(0, 5).padStart(5, '0'), settings.defaultMinutes * 60);
 }
 
 function check(): Draft | null {
@@ -85,14 +94,11 @@ function check(): Draft | null {
         found[fields.allDay || fields.endDate !== fields.startDate ? 'end' : 'end_time'] = text('form_end_before_start');
     }
     if (hasRepeat.value && repeat.value && until.value && start !== null && until.value < formatDate(startOfDay(start))) found.until = text('form_until_before_start');
-    fail(found);
+    if (hasRepeat.value && repeat.value === 'weekday' && start !== null && [0, 6].includes(weekdayOf(start))) found.repeat = text('form_repeat_weekend');
+    void fail(found);
     if (Object.keys(found).length || start === null) return null;
     return { title, start, end, allDay: fields.allDay, resourceId: fields.resourceId || null, color: fields.color || null };
 }
-
-/** Los errores que ya se ven en su campo no se repiten arriba. */
-const OWN = ['title', 'start', 'start_time', 'end', 'end_time', 'color', 'until'];
-const isShown = (name: string): boolean => OWN.includes(name) || (name === 'resourceId' && rooms.value.length > 0) || (name.startsWith('meta.') && Boolean(slots.default));
 
 async function run(what: 'save' | 'delete', task: () => Promise<FormFailure | 'saved' | null>): Promise<void> {
     if (running.value) return;
@@ -100,7 +106,7 @@ async function run(what: 'save' | 'delete', task: () => Promise<FormFailure | 's
     try {
         const result = await task();
         if (result === 'saved') return void (isOpen.value = false);
-        if (result) fail(result.errors, Object.keys(result.errors).some(isShown) ? '' : result.reason);
+        if (result) await fail(result.errors, result.reason);
     } finally {
         running.value = null;
     }
@@ -143,7 +149,7 @@ function remove(): void {
             <KoreAlert v-if="reason" type="destructive" live="assertive" :description="reason" />
 
             <KoreInput v-model="fields.title" name="title" :label="text('form_title')" required autofocus autocomplete="off" />
-            <KoreToggle :model-value="fields.allDay" :label="text('all_day')" :disabled="!can.resize" @update:model-value="setAllDay" />
+            <KoreToggle :model-value="fields.allDay" :label="text('all_day')" :disabled="!can.resize || !can.move" @update:model-value="setAllDay" />
 
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div :class="fields.allDay && 'sm:col-span-2'">
@@ -163,6 +169,7 @@ function remove(): void {
                     name="start_time"
                     :label="text('form_start_time')"
                     :placeholder="text('form_pick_time')"
+                    :time-format="timeFormat"
                     :minute-step="5"
                     required
                     :disabled="!can.move"
@@ -177,6 +184,7 @@ function remove(): void {
                     name="end_time"
                     :label="text('form_end_time')"
                     :placeholder="text('form_pick_time')"
+                    :time-format="timeFormat"
                     :minute-step="5"
                     clearable
                     :disabled="!can.resize"

@@ -3,7 +3,7 @@ import { useToast, type KoreErrorBag } from '@kore-ui/vue';
 import { computed, nextTick, onBeforeUnmount, shallowRef, type ComputedRef } from 'vue';
 import type { CalendarContext } from '../composables/calendar-context';
 import type { CalendarItem, KoreCalendarEvent } from '../data/events';
-import { addDays, formatDate, formatMarker, type Marker } from '../time/marker';
+import { addDays, daysBetween, formatDate, formatMarker, secondsOfDay, startOfDay, type Marker } from '../time/marker';
 import type { KoreCalendarMessages } from '../locale/es';
 import { canEdit, checkPlacement, decide, decideDraft, type Board, type Draft, type GestureRequest, type KoreCalendarRejection, type Placement } from './rules';
 
@@ -209,18 +209,54 @@ export function useCalendarChanges(settings: ChangeSettings) {
         }
     }
 
-    /** Cambia el evento en la lista del padre, si `action` no ha escrito ya en ella lo que dijo el servidor. */
-    function replaceIn(item: CalendarItem, write: (event: KoreCalendarEvent) => KoreCalendarEvent): void {
-        const current = base.value.find(({ key }) => key === item.key)?.event;
-        if (!current || !isSameEvent(current, item.event)) return;
-        settings.onEvents((events) => events.map((event) => (event === current ? write(event) : event)));
+    /** Esa fecha y, según el alcance, las demás de su serie. */
+    function related(item: CalendarItem, scope?: KoreCalendarScope): CalendarItem[] {
+        const family = String(item.event.seriesId ?? item.event.id);
+        return base.value.filter(({ key, start, event }) => key === item.key
+            || (scope && scope !== 'this' && String(event.seriesId ?? event.id) === family && (scope === 'all' || start >= item.start)));
+    }
+
+    /** Otra fecha de la serie, con lo mismo que se le ha hecho a la que se ha tocado. */
+    function follow(other: CalendarItem, item: CalendarItem, to: Placement, request: KoreCalendarRequest): KoreCalendarEvent {
+        const isResource = [...to.resourceIds].sort().join() !== [...item.resourceIds].sort().join();
+        const resourceIds = isResource ? to.resourceIds : other.resourceIds;
+        const isTime = to.start !== item.start || to.end !== item.end || to.allDay !== item.allDay;
+        if (!isTime || other.allDay !== item.allDay) {
+            return isResource ? { ...other.event, resourceIds: changeOf('move', other, { ...other, resourceIds }, request).resourceIds } : other.event;
+        }
+        const start = addDays(startOfDay(other.start), daysBetween(item.start, to.start)) + (to.allDay ? 0 : secondsOfDay(to.start) + (item.allDay ? 0 : secondsOfDay(other.start) - secondsOfDay(item.start)));
+        const isLonger = to.end - to.start !== item.end - item.start || to.allDay !== item.allDay;
+        const end = start + (isLonger ? to.end - to.start : other.end - other.start);
+        return rewritten(other, changeOf(isLonger ? 'resize' : 'move', other, { start, end, allDay: to.allDay, resourceIds }, request));
+    }
+
+    /**
+     * Escribe el cambio en la lista del padre. Con `action`, solo si no ha escrito ya en ella lo que
+     * dijo el servidor. Sin él se aplica a lo que haya ahora, que puede haber cambiado entretanto,
+     * y a las demás fechas de la serie.
+     */
+    function replaceIn(item: CalendarItem, { request }: KoreCalendarChange, to: Placement, write: (current: CalendarItem) => KoreCalendarEvent, paint = (event: KoreCalendarEvent) => event): void {
+        // La clave lleva la hora: si no se repite, puede haberse movido y ser el mismo.
+        const current = base.value.find(({ key }) => key === item.key)
+            ?? (item.event.recurring ? undefined : base.value.find(({ event }) => String(event.id) === String(item.event.id)));
+        if (settings.action()) {
+            if (!current || !isSameEvent(current.event, item.event)) return;
+            return settings.onEvents((events) => events.map((event) => (event === current.event ? write(current) : event)));
+        }
+        if (!current) throw new Error(JSON.stringify({ code: 'not_found' }));
+        const scope = 'scope' in request ? request.scope : undefined;
+        const next = new Map([current, ...related(item, scope).filter((other) => other !== current)].map((other) => [
+            other.event,
+            other === current ? write(current) : paint(follow(other, item, to, request)),
+        ]));
+        settings.onEvents((events) => events.map((event) => next.get(event) ?? event));
     }
 
     async function save(type: 'move' | 'resize' | 'undo', item: CalendarItem, change: KoreCalendarChange, to: Placement): Promise<boolean> {
         patch(item.key, to);
         try {
             await send(change);
-            replaceIn(item, (event) => rewritten({ ...item, event }, change));
+            replaceIn(item, change, to, (current) => rewritten(current, change));
             settings.onChange(change);
             return true;
         } catch (error) {
@@ -299,6 +335,7 @@ export function useCalendarChanges(settings: ChangeSettings) {
             replace(result);
             settings.onChange(change);
         } catch (error) {
+            if (isAborted(error)) return { reason: text('form_unknown'), errors: {} };
             settings.onError(error, change);
             return failure(error);
         }
@@ -314,7 +351,8 @@ export function useCalendarChanges(settings: ChangeSettings) {
         const refused = (rejection: KoreCalendarRejection): FormFailure => ({ reason: reasonOf(rejection), errors: {} });
         if ('rejected' in decision) return refused(decision.rejected);
         const isSame = 'unchanged' in decision;
-        if (item && isSame && !extra.repeat && JSON.stringify(extra.meta) === JSON.stringify(extra.meta && (item.event.meta ?? {}))) return 'saved';
+        const isSameMeta = !item || JSON.stringify(extra.meta) === JSON.stringify(extra.meta && (item.event.meta ?? {}));
+        if (item && isSame && !extra.repeat && isSameMeta) return 'saved';
         if (item && !canEdit(item, board.value.rules)) return refused({ code: 'not_editable' });
 
         const to: Placement = isSame ? item! : decision.placement;
@@ -348,13 +386,19 @@ export function useCalendarChanges(settings: ChangeSettings) {
                 if (!base.value.some(({ event }) => String(event.id) === String(added.id))) settings.onEvents((events) => [...events, added]);
             }, 'event_created');
         }
-        return persist(change, () => replaceIn(item, (event) => ({
-            ...(isSame ? event : rewritten({ ...item, event }, change)),
-            ...(draft.end === null && { end: null, hasEnd: undefined }),
-            title,
-            color,
-            ...(extra.meta !== undefined && { meta: extra.meta }),
-        })), 'event_updated');
+        // Solo lo que se ha cambiado: lo demás puede ser distinto ahora, o en otra fecha de la serie.
+        const paint = (event: KoreCalendarEvent): KoreCalendarEvent => ({
+            ...event,
+            ...(title !== item.event.title && { title }),
+            ...((color || null) !== (item.event.color || null) && { color }),
+            ...(!isSameMeta && { meta: extra.meta }),
+        });
+        const isSameTime = to.start === item.start && to.end === item.end && to.allDay === item.allDay && (draft.end !== null) === item.hasEnd;
+        return persist(change, () => replaceIn(item, change, to, (current) => {
+            const isMoved = !isSameTime || String(to.resourceIds) !== String(item.resourceIds);
+            const event = isMoved ? rewritten(current, change) : current.event;
+            return paint(draft.end === null && !isSameTime ? { ...event, end: null, hasEnd: undefined } : event);
+        }, paint), 'event_updated');
     }
 
     /** Elimina, ya confirmado. */
@@ -363,9 +407,7 @@ export function useCalendarChanges(settings: ChangeSettings) {
         const scope = item.event.recurring ? await settings.askScope(item, 'delete') : undefined;
         if (scope === null) return null;
         const change = changeOf('delete', item, item, { action: 'delete', key: item.key, ...(scope && { scope }) });
-        const family = String(item.event.seriesId ?? item.event.id);
-        const gone = new Set(base.value.filter(({ key, start, event }) => key === item.key
-            || (scope && scope !== 'this' && String(event.seriesId ?? event.id) === family && (scope === 'all' || start >= item.start))).map(({ key }) => key));
+        const gone = new Set(related(item, scope).map(({ key }) => key));
         return persist(change, () => {
             // Mientras se guardaba puede haber llegado otra lista.
             const out = new Set(base.value.filter(({ key }) => gone.has(key)).map(({ event }) => event));

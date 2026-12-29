@@ -157,7 +157,7 @@ El navegador adelanta la respuesta con las mismas reglas, pero **decide Rust**. 
 
 Para deshacer, guarda `cambio.undo()` en la sesión y aplícalo con `Calendar::restore` cuando llegue `Request::Undo { id }`: si lo guardado es de otro evento, lo rechaza. La demo tiene el controlador completo.
 
-En una fecha de una serie se pregunta antes si el cambio es para esa, para las siguientes o para todas.
+En una fecha de una serie se pregunta antes si el cambio es para esa, para las siguientes o para todas. Con «todas», solo pasa a la serie lo que se ha cambiado: una fecha con su propio título no se lo pone a las demás, y las que se llamaban como la serie se siguen llamando como ella. Sin `action`, el calendario aplica lo mismo a todas las fechas que tiene en la lista.
 
 ### Formulario
 
@@ -169,7 +169,7 @@ Con `form`, pulsar un evento lo abre para editarlo o eliminarlo, y elegir un hue
 
 En los de día completo, la fecha de fin que se ve es el último día que ocupan. En el cambio, `end` sigue sin entrar.
 
-`:form="{ repeat: true }"` añade «Repetir» (cada día, de lunes a viernes, cada semana, mes o año) y «Hasta». Las fechas las calcula Rust: sin servidor no se repite nada. Una serie ya creada no cambia de repetición desde aquí.
+`:form="{ repeat: true }"` añade «Repetir» (cada día, de lunes a viernes, cada semana, mes o año) y «Hasta». Las fechas las calcula Rust: sin servidor no se repite nada. «De lunes a viernes» no puede empezar en fin de semana. Una serie ya creada no cambia de repetición desde aquí.
 
 Para más campos, el slot `form`. Lo que se escriba en `meta` llega en el cambio:
 
@@ -181,7 +181,7 @@ Para más campos, el slot `form`. Lo que se escriba en `meta` llega en el cambio
 </KoreCalendar>
 ```
 
-Un error de validación sale en el campo de su `name` (`title`, `start`, `start_time`, `end`, `end_time`, `until`, `resourceId`, `color` o el tuyo); los demás, arriba. En Rust, **`meta` llega sin comprobar**: valídalo antes de aplicar el gesto.
+Un error de validación sale en el campo de su `name` (`title`, `start`, `start_time`, `end`, `end_time`, `until`, `resourceId`, `color` o el tuyo); el de un campo que no está a la vista, arriba. Con un `AbortError` dice que no se sabe si se ha guardado. En Rust, **`meta` llega sin comprobar**: valídalo antes de aplicar el gesto.
 
 ```rust
 if let Request::Create { draft } | Request::Edit { draft, .. } = &gesto

@@ -72,6 +72,7 @@ const { active, onKeydown, onFocusin } = useRovingCells(root, () => ({
                     </template>
                     <div
                         :data-kore-calendar-cell="r * layout.columns + c"
+                        :data-kore-calendar-day="cell.date"
                         :tabindex="r * layout.columns + c === active ? 0 : -1"
                         :aria-describedby="calendar.isCreatable && !cell.isDisabled ? calendar.createHelpId : undefined"
                         class="kore-calendar-hit flex justify-end px-1.5 pt-1 text-xs kore-calendar-focus"

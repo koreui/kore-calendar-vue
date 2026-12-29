@@ -309,10 +309,10 @@ const isInteractive = computed(() => view.value !== 'list' && (rules.value.edita
 watch(() => [view.value, range.value.render.start, range.value.render.end].join(), () => gestures.cancel());
 
 /** Cada vez que se abre es otro formulario, con sus datos. */
-const editing = shallowRef<{ key: number; item: CalendarItem | null; opened: FormStart } | null>(null);
+const editing = shallowRef<{ key: number; item: CalendarItem | null; opened: FormStart; opener: Element | null } | null>(null);
 let formCount = 0;
 function openForm(item: CalendarItem | null, opened: FormStart): void {
-    editing.value = { key: ++formCount, item, opened };
+    editing.value = { key: ++formCount, item, opened, opener: document.activeElement };
 }
 const isEditable = (item: CalendarItem): boolean => Boolean(props.form) && canEdit(item, rules.value);
 const formCan = computed(() => {
@@ -322,8 +322,13 @@ const formCan = computed(() => {
 });
 function returnFocus(): HTMLElement | null | undefined {
     const item = editing.value?.item;
-    const opener = item && root.value?.querySelector<HTMLElement>(`[data-kore-event="${CSS.escape(item.key)}"], [data-kore-event-id="${CSS.escape(String(item.event.id))}"]`);
-    return opener ?? undefined;
+    const own = item && root.value?.querySelector<HTMLElement>(`[data-kore-event="${CSS.escape(item.key)}"], [data-kore-event-id="${CSS.escape(String(item.event.id))}"]`);
+    if (own) return own;
+    const { opener, opened } = editing.value ?? {};
+    if (opener?.isConnected && opener !== document.body) return undefined;
+    // Ya no está, o se eligió un hueco con el ratón: su día, o el calendario.
+    return root.value?.querySelector<HTMLElement>(`[data-kore-calendar-day="${startOfDay(opened?.start ?? 0)}"]`)
+        ?? root.value?.querySelector<HTMLElement>('[data-kore-calendar-cell][tabindex="0"], button:not([disabled])');
 }
 
 function openEvent(item: CalendarItem, native: Event): void {

@@ -111,7 +111,9 @@ export const es = {
     "repeat_week": "Cada semana",
     "repeat_month": "Cada mes",
     "repeat_year": "Cada año",
-    "form_until_before_start": "No puede acabar antes de empezar"
+    "form_until_before_start": "No puede acabar antes de empezar",
+    "form_repeat_weekend": "Empieza en fin de semana: elige un día de lunes a viernes",
+    "form_unknown": "Se cortó antes de que respondiera el servidor. Comprueba si se ha guardado antes de repetirlo."
 };
 
 export type KoreCalendarMessages = Record<keyof typeof es, string>;

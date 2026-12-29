@@ -13,7 +13,9 @@
         "repeat_week": "Cada semana",
         "repeat_month": "Cada mes",
         "repeat_year": "Cada año",
-        "form_until_before_start": "No puede acabar antes de empezar"
+        "form_until_before_start": "No puede acabar antes de empezar",
+        "form_repeat_weekend": "Empieza en fin de semana: elige un día de lunes a viernes",
+        "form_unknown": "Se cortó antes de que respondiera el servidor. Comprueba si se ha guardado antes de repetirlo."
     },
     "en": {
         "truncated": "There are too many repetitions and some dates are missing.",
@@ -29,6 +31,8 @@
         "repeat_week": "Every week",
         "repeat_month": "Every month",
         "repeat_year": "Every year",
-        "form_until_before_start": "It cannot end before it starts"
+        "form_until_before_start": "It cannot end before it starts",
+        "form_repeat_weekend": "It starts on a weekend: choose a day from Monday to Friday",
+        "form_unknown": "The connection dropped before the server replied. Check whether it was saved before trying again."
     }
 }

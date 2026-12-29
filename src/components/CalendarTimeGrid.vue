@@ -112,6 +112,7 @@ useInitialScroll(root, (el) => {
                             :key="i"
                             role="columnheader"
                             :data-kore-calendar-cell="i"
+                            :data-kore-calendar-day="column.date"
                             :tabindex="i === active ? 0 : -1"
                             :aria-current="column.isToday ? 'date' : undefined"
                             :aria-describedby="calendar.isCreatable ? calendar.createHelpId : undefined"
