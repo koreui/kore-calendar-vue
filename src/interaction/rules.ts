@@ -18,6 +18,8 @@ export interface KoreCalendarRules {
     resourceEditable?: boolean;
     /** A qué se ajusta lo que se arrastra. `slotMinutes` si no se dice. */
     snapMinutes?: number | null;
+    /** Desde dónde se cuentan esos pasos, en minutos desde medianoche. `slotMinTime` si no se dice. En Rust, `Rules::slot_min`. */
+    snapOffsetMinutes?: number | null;
     /** Al pasar de día completo a con hora, y al revés, conservar lo que duraba. */
     keepDuration?: boolean;
     /** Que un evento caiga encima de otro. */
@@ -60,7 +62,7 @@ export interface ResolvedRules {
     resourceEditable: boolean;
     /** En segundos. */
     snap: number;
-    /** Dónde empieza la rejilla: los pasos cuentan desde ahí. */
+    /** Los pasos cuentan desde ahí. */
     slotMin: number;
     keepDuration: boolean;
     overlap: boolean;
@@ -85,7 +87,7 @@ export function resolveRules(rules: KoreCalendarRules, base: { slotMinutes: numb
         creatable: rules.creatable ?? false,
         resourceEditable: rules.resourceEditable ?? true,
         snap: Math.max(1, Math.round((rules.snapMinutes ?? base.slotMinutes) * MINUTE)),
-        slotMin: base.slotMin,
+        slotMin: rules.snapOffsetMinutes == null ? base.slotMin : Math.round(rules.snapOffsetMinutes * MINUTE),
         keepDuration: rules.keepDuration ?? false,
         overlap: rules.overlap ?? true,
         createOverlap: rules.createOverlap ?? true,
@@ -108,6 +110,11 @@ function onGrid(at: Marker, { snap, slotMin }: ResolvedRules, nudge: number): Ma
 }
 /** Al paso más cercano. Los empates, hacia delante. */
 const snapped = (at: Marker, rules: ResolvedRules): Marker => onGrid(at, rules, Math.floor(rules.snap / 2));
+/** Correr un borde `seconds`. Si no caía en la rejilla, la primera línea ya es un paso. */
+export function stepFrom(at: Marker, seconds: number, rules: ResolvedRules): Marker {
+    if (seconds % DAY === 0) return at + seconds;
+    return onGrid(at, rules, seconds < 0 ? rules.snap - 1 : 0) + seconds;
+}
 const isWholeDays = (from: Marker, to: Marker): boolean => secondsOfDay(from) === secondsOfDay(to);
 
 /** Los recursos tras soltarlo en `to`. `null` si está en varios y no se sabe cuál cambia. */
@@ -141,7 +148,6 @@ function resizedTo(item: CalendarItem, to: Marker, fromStart: boolean, rules: Re
     const was = fromStart ? item.start : item.end;
     let edge = to;
     if (item.allDay) edge = startOfDay(to);
-    else if (snapped(to, rules) === snapped(was, rules)) edge = was;
     else if (!isWholeDays(was, to)) edge = snapped(to, rules);
     const range = fromStart ? { start: edge, end: item.end } : { start: item.start, end: edge };
     return range.end > range.start ? range : null;

@@ -67,8 +67,20 @@ onBeforeUnmount(() => observer?.disconnect());
 const heightOf = (row: TimelineRow): number =>
     row.type === 'group' ? sizes.value.group : Math.max(sizes.value.row, props.layout.track(row).levels * (sizes.value.event + 2) + 6);
 const heights = computed(() => (rows.value.length > calendar.settings.virtualizeAfter ? rows.value.map(heightOf) : rows.value.map(() => 0)));
-const { isActive, from, to, before, rest, onScroll } = useRowWindow(root, () => heights.value, () => calendar.settings.virtualizeAfter);
-const visible = computed(() => rows.value.slice(from.value, to.value).map((row, i) => ({ row, index: from.value + i, track: row.type === 'group' ? null : props.layout.track(row) })));
+/** Si se quitara la fila de la que se ha cogido algo, se perderían el foco y el dedo. */
+const heldRow = computed(() => {
+    const held = calendar.heldLane;
+    return held?.kind === 'timeline' ? rows.value.findIndex((row) => row.type !== 'group' && (row.resource?.id ?? null) === held.resource) : -1;
+});
+const { isActive, shown, rest, onScroll } = useRowWindow(root, () => heights.value, () => calendar.settings.virtualizeAfter, () => heldRow.value);
+const visible = computed(() => shown.value.map(({ index, gap }) => {
+    const row = rows.value[index]!;
+    return { row, index, gap, track: row.type === 'group' ? null : props.layout.track(row) };
+}));
+defineExpose({
+    /** Los recursos de las filas que se ven, en orden. Los de un grupo plegado, no. */
+    resourceIds: computed(() => rows.value.flatMap((row) => (row.type === 'group' ? [] : [row.resource?.id ?? null]))),
+});
 
 useInitialScroll(root, (el) => {
     // Uno por días empieza por el principio, salvo que hoy quede fuera de la vista.
@@ -118,8 +130,8 @@ const labelOf = ({ item }: { item: CalendarItem }): string => (item.allDay ? ite
                 </div>
             </div>
             <div role="rowgroup">
-                <div v-if="before" aria-hidden="true" :style="{ height: `${before}px` }" />
-                <template v-for="{ row, index, track } in visible" :key="row.key">
+                <template v-for="{ row, index, gap, track } in visible" :key="row.key">
+                    <div v-if="gap > 0" aria-hidden="true" :style="{ height: `${gap}px` }" />
                     <div v-if="row.type === 'group'" role="row" :aria-rowindex="isActive ? index + 2 : undefined" class="kore-calendar-timeline-group grid border-b border-kore-border bg-kore-muted/40" :style="template">
                         <div role="rowheader" class="sticky start-0 z-[26] flex items-center bg-kore-muted px-2">
                             <button

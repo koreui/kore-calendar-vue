@@ -65,6 +65,18 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
     // `KoreCalendar` pide su vista de móvil al montarse, antes que quien lo contiene.
     let isMounted = false;
     let isAlive = true;
+    /** Los cambios que se están guardando. Navegar los cortaría, y guardar cortaría la navegación: van por turnos. */
+    let saving = 0;
+    let waiting: (() => void)[] = [];
+    const wake = (): void => {
+        const all = waiting;
+        waiting = [];
+        for (const resume of all) resume();
+    };
+    async function until(isFree: () => boolean): Promise<void> {
+        while (!isFree()) await new Promise<void>((resolve) => waiting.push(resolve));
+    }
+    const isIdle = (): boolean => !isAlive || (!target && !wanted.value);
 
     const stops: (() => void)[] = [];
     const isMain = (visit: Visit): boolean => !visit.async && !visit.prefetch;
@@ -79,17 +91,20 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
                 target = null;
                 // La que ocupó el sitio de la nuestra ya ha llegado.
                 if (isInterrupted && !(visit as Visit).interrupted) settle();
+                wake();
             }),
         );
     });
     onBeforeUnmount(() => {
         isAlive = false;
         stops.forEach((stop) => stop());
+        wake();
     });
 
     function settle(): void {
         isInterrupted = false;
         wanted.value = null;
+        wake();
     }
 
     function go(patch: { view?: KoreCalendarView; date?: string }): void {
@@ -98,7 +113,8 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
         isQueued = true;
         const replace = !isMounted;
         // La vista y la fecha a la vez son una sola visita.
-        queueMicrotask(() => {
+        queueMicrotask(async () => {
+            await until(() => !isAlive || !saving);
             isQueued = false;
             // Un enlace que se acaba de pulsar manda más.
             if (!isAlive || (target && target.url.pathname !== page.url.split(/[?#]/)[0])) return settle();
@@ -136,18 +152,39 @@ export function useCalendarVisit<Meta = unknown>(source: () => KoreCalendarPage<
     }
 
     /** Con la vista y la fecha, el servidor busca el evento entre los que se están viendo. */
-    function save({ request }: KoreCalendarChange<Meta>): Promise<void> {
+    async function save({ request }: KoreCalendarChange<Meta>): Promise<void> {
         const url = new URL(options.action!, location.href);
-        const { view, date } = shown.value;
+        // Las de los eventos que hay a la vista, no las que se acaban de pedir.
+        const { view, date } = source();
         url.searchParams.set(viewParam, view);
         url.searchParams.set(dateParam, date.slice(0, 10));
-        return visitAsync((callbacks) => router.post(url.pathname + url.search, request as unknown as Parameters<typeof router.post>[1], {
-            preserveState: true,
-            preserveScroll: true,
-            ...options.visit,
-            ...(options.only ? { only: options.only } : {}),
-            ...callbacks,
-        }));
+        const only = options.only ? { only: options.only } : {};
+        await until(isIdle);
+        let isCut = false;
+        saving++;
+        try {
+            await visitAsync((callbacks) => router.post(url.pathname + url.search, request as unknown as Parameters<typeof router.post>[1], {
+                preserveState: true,
+                preserveScroll: true,
+                ...options.visit,
+                ...only,
+                ...callbacks,
+                onFinish: (visit) => {
+                    isCut = visit.interrupted;
+                    callbacks.onFinish();
+                },
+            }));
+        } catch (error) {
+            if (!isCut) throw error;
+            // La ha cortado otra visita después de salir: puede haberse guardado. Se vuelve a preguntar.
+            await new Promise((resolve) => setTimeout(resolve));
+            await until(isIdle);
+            if (isAlive) await new Promise<void>((resolve) => router.reload({ ...only, onFinish: () => resolve() }));
+            throw new DOMException('', 'AbortError');
+        } finally {
+            saving--;
+            wake();
+        }
     }
 
     const hasView = new URLSearchParams(page.url.split('?')[1]).has(viewParam);

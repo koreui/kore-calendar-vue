@@ -1,6 +1,6 @@
 /** Guardar un cambio: se ve ya en su sitio, se manda de uno en uno y, si no se puede, vuelve. */
 import { useToast, type KoreErrorBag } from '@kore-ui/vue';
-import { computed, nextTick, shallowRef, type ComputedRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, shallowRef, type ComputedRef } from 'vue';
 import type { CalendarContext } from '../composables/calendar-context';
 import type { CalendarItem, KoreCalendarEvent } from '../data/events';
 import { addDays, formatDate, formatMarker, type Marker } from '../time/marker';
@@ -33,7 +33,8 @@ export type KoreCalendarRequest =
     | ({ action: 'create' } & KoreCalendarDraft)
     | ({ action: 'edit'; key: string; scope?: KoreCalendarScope } & KoreCalendarDraft)
     | { action: 'delete'; key: string; scope?: KoreCalendarScope }
-    | { action: 'undo' };
+    /** El id del evento: lo último que guardó el servidor puede ser de otro. */
+    | { action: 'undo'; id: string };
 
 export interface KoreCalendarChange<Meta = unknown> {
     type: 'move' | 'resize' | 'undo' | 'create' | 'edit' | 'delete';
@@ -78,6 +79,12 @@ export interface FormFailure {
     reason: string;
     errors: KoreErrorBag;
 }
+
+/** Se ha cortado a medias y no se sabe si llegó: ni se da por guardado ni se dice que ha fallado. */
+const isAborted = (error: unknown): boolean => (error as { name?: unknown } | null | undefined)?.name === 'AbortError';
+
+const isSameEvent = (a: KoreCalendarEvent, b: KoreCalendarEvent): boolean =>
+    a === b || ((['title', 'start', 'end', 'allDay', 'color'] as const).every((key) => a[key] === b[key]) && String(a.resourceIds ?? '') === String(b.resourceIds ?? ''));
 
 const newId = (): string => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 
@@ -174,29 +181,50 @@ export function useCalendarChanges(settings: ChangeSettings) {
     // De uno en uno y en orden: dos visitas a la vez se cancelarían.
     let queue: Promise<unknown> = Promise.resolve();
 
+    /** Cuántos cambios se han pedido. */
+    let count = 0;
+    /** El aviso de «Deshacer» que está a la vista. */
+    let undoToast: number | undefined;
+    const withdrawUndo = (): void => {
+        if (undoToast !== undefined) toast.dismiss(undoToast);
+        undoToast = undefined;
+    };
+    onBeforeUnmount(withdrawUndo);
+
     async function send(change: KoreCalendarChange): Promise<unknown> {
+        count++;
+        // Solo se deshace lo último. El suyo se quita solo al acabar.
+        if (change.type !== 'undo') withdrawUndo();
         const turn = queue;
         let finish = (): void => {};
         queue = new Promise<void>((resolve) => (finish = resolve));
         try {
             await turn;
-            return await settings.action()?.(change);
+            const result = await settings.action()?.(change);
+            // Lo que `action` haya escrito en la lista llega al repintarse el padre.
+            if (settings.action()) await nextTick();
+            return result;
         } finally {
             finish();
         }
+    }
+
+    /** Cambia el evento en la lista del padre, si `action` no ha escrito ya en ella lo que dijo el servidor. */
+    function replaceIn(item: CalendarItem, write: (event: KoreCalendarEvent) => KoreCalendarEvent): void {
+        const current = base.value.find(({ key }) => key === item.key)?.event;
+        if (!current || !isSameEvent(current, item.event)) return;
+        settings.onEvents((events) => events.map((event) => (event === current ? write(event) : event)));
     }
 
     async function save(type: 'move' | 'resize' | 'undo', item: CalendarItem, change: KoreCalendarChange, to: Placement): Promise<boolean> {
         patch(item.key, to);
         try {
             await send(change);
-            settings.onEvents((events) => {
-                const current = base.value.find(({ key }) => key === item.key)?.event;
-                return events.map((event) => (event === current ? rewritten({ ...item, event }, change) : event));
-            });
+            replaceIn(item, (event) => rewritten({ ...item, event }, change));
             settings.onChange(change);
             return true;
         } catch (error) {
+            if (isAborted(error)) return false;
             const titles = { move: 'move_rejected', resize: 'resize_rejected', undo: 'undo_failed' } as const;
             refuse(titles[type], readRejection(error));
             settings.onError(error, change);
@@ -218,10 +246,10 @@ export function useCalendarChanges(settings: ChangeSettings) {
             // El horario no se mira: ya estaba ahí.
             const rejected = checkPlacement(back, item, board.value, false);
             if (rejected) return refuse('undo_failed', rejected);
-            const change = { ...changeOf('undo', item, back, { action: 'undo' }), event: item.event };
+            const change = { ...changeOf('undo', item, back, { action: 'undo', id: String(item.event.id) }), event: item.event };
             if (await save('undo', item, change, back)) settings.announce(text('undo_done'));
         }
-        toast.info(message, { key: 'kore-calendar-undo', action: { label: text('undo'), onClick: undo } });
+        undoToast = toast.info(message, { key: 'kore-calendar-undo', action: { label: text('undo'), onClick: undo } });
     }
 
     /** Lo que se ha soltado. Dice si se ha guardado. */
@@ -249,8 +277,11 @@ export function useCalendarChanges(settings: ChangeSettings) {
             Object.assign(sent, { scope });
         }
         const message = describe(type, item, placement);
-        if (!await save(type, item, changeOf(type, item, placement, sent), placement)) return false;
-        if (settings.isUndoable() && !item.event.recurring) offerUndo(item, message);
+        const saving = save(type, item, changeOf(type, item, placement, sent), placement);
+        const turn = count;
+        if (!await saving) return false;
+        // Si ya hay otro cambio en camino, este no será el último.
+        if (settings.isUndoable() && !item.event.recurring && turn === count) offerUndo(item, message);
         else settings.announce(message);
         return true;
     }
@@ -262,10 +293,10 @@ export function useCalendarChanges(settings: ChangeSettings) {
         return { reason: reasonOf(rejection), errors };
     }
 
-    async function persist(change: KoreCalendarChange, replace: (events: readonly KoreCalendarEvent[], result: unknown) => KoreCalendarEvent[], done: 'event_created' | 'event_updated' | 'event_deleted'): Promise<FormFailure | 'saved'> {
+    async function persist(change: KoreCalendarChange, replace: (result: unknown) => void, done: 'event_created' | 'event_updated' | 'event_deleted'): Promise<FormFailure | 'saved'> {
         try {
             const result = await send(change);
-            settings.onEvents((events) => replace(events, result));
+            replace(result);
             settings.onChange(change);
         } catch (error) {
             settings.onError(error, change);
@@ -309,22 +340,21 @@ export function useCalendarChanges(settings: ChangeSettings) {
         if (!item) {
             const created = { ...was, resourceIds: change.resourceIds };
             change.event = created;
-            return persist(change, (events, result) => {
+            return persist(change, (result) => {
                 const saved = result && typeof result === 'object' && 'id' in result ? (result as KoreCalendarEvent) : null;
                 // Con `action`, solo si devuelve el evento: si no, ya lo traerá quien pide la lista.
-                return settings.action() && !saved ? [...events] : [...events, { ...created, id: newId(), ...saved }];
+                if (settings.action() && !saved) return;
+                const added = { ...created, id: newId(), ...saved };
+                if (!base.value.some(({ event }) => String(event.id) === String(added.id))) settings.onEvents((events) => [...events, added]);
             }, 'event_created');
         }
-        return persist(change, (events) => {
-            const current = base.value.find(({ key }) => key === item.key)?.event;
-            return events.map((event) => (event !== current ? event : {
-                ...(isSame ? event : rewritten({ ...item, event }, change)),
-                ...(draft.end === null && { end: null, hasEnd: undefined }),
-                title,
-                color,
-                ...(extra.meta !== undefined && { meta: extra.meta }),
-            }));
-        }, 'event_updated');
+        return persist(change, () => replaceIn(item, (event) => ({
+            ...(isSame ? event : rewritten({ ...item, event }, change)),
+            ...(draft.end === null && { end: null, hasEnd: undefined }),
+            title,
+            color,
+            ...(extra.meta !== undefined && { meta: extra.meta }),
+        })), 'event_updated');
     }
 
     /** Elimina, ya confirmado. */
@@ -335,8 +365,12 @@ export function useCalendarChanges(settings: ChangeSettings) {
         const change = changeOf('delete', item, item, { action: 'delete', key: item.key, ...(scope && { scope }) });
         const family = String(item.event.seriesId ?? item.event.id);
         const gone = new Set(base.value.filter(({ key, start, event }) => key === item.key
-            || (scope && scope !== 'this' && String(event.seriesId ?? event.id) === family && (scope === 'all' || start >= item.start))).map(({ event }) => event));
-        return persist(change, (events) => events.filter((event) => !gone.has(event)), 'event_deleted');
+            || (scope && scope !== 'this' && String(event.seriesId ?? event.id) === family && (scope === 'all' || start >= item.start))).map(({ key }) => key));
+        return persist(change, () => {
+            // Mientras se guardaba puede haber llegado otra lista.
+            const out = new Set(base.value.filter(({ key }) => gone.has(key)).map(({ event }) => event));
+            if (out.size) settings.onEvents((events) => events.filter((event) => !out.has(event)));
+        }, 'event_deleted');
     }
 
     return { items, commit, submit, remove, isSaving: (key: string) => patches.value.has(key), reasonOf, refuse, describe, write };

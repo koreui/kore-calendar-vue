@@ -2,6 +2,7 @@
 import type { CalendarItem } from '../data/events';
 import { addDays, DAY, startOfDay, type Marker } from '../time/marker';
 import { intersect, type DateRange } from '../time/range';
+import { stepFrom, type ResolvedRules } from './rules';
 
 export interface Lane extends DateRange {
     /** `day`: una celda del mes. `allday`: el carril de todo el día. `time`: una columna de horas. `timeline`: una fila. */
@@ -56,14 +57,18 @@ export function dragTo(item: CalendarItem, from: Hit, to: Hit): { start: Marker;
     return { start: item.start + (allDay || isDayLane(to.lane) ? daysApart(from, to) : to.at - from.at), allDay };
 }
 
-/** El borde nuevo. Nunca lo deja en menos de un paso. */
-export function stretchTo(item: CalendarItem, from: Hit, to: Hit, fromStart: boolean): Marker {
-    const isByDays = item.allDay || isDayLane(to.lane);
-    const least = item.allDay ? DAY : to.lane.step % DAY || 1;
-    if (fromStart) {
-        return Math.min(isByDays ? item.start + daysApart(from, to) : to.at, item.end - least);
-    }
-    return Math.max(isByDays ? item.end + daysApart(from, to) : to.at + to.lane.step, item.start + least);
+/** Lo menos que puede durar al estirarlo: un paso, o lo que ya duraba si era menos. */
+export const leastOf = (item: CalendarItem, step: number): number => (item.allDay ? DAY : Math.min(step % DAY || 1, item.end - item.start));
+
+/**
+ * El borde nuevo: se corre lo que se ha corrido el puntero. Dónde se cogió no dice su hora, porque
+ * un evento corto se dibuja más alto de lo que dura.
+ */
+export function stretchTo(item: CalendarItem, from: Hit, to: Hit, fromStart: boolean, rules: ResolvedRules): Marker {
+    const by = item.allDay || isDayLane(to.lane) ? daysApart(from, to) : to.at - from.at;
+    const edge = stepFrom(fromStart ? item.start : item.end, by, rules);
+    const least = leastOf(item, to.lane.step);
+    return fromStart ? Math.min(edge, item.end - least) : Math.max(edge, item.start + least);
 }
 
 /** El tramo entre dos sitios del mismo tipo. */

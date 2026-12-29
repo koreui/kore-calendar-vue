@@ -7,13 +7,15 @@
 import { computed, nextTick, onBeforeUnmount, onDeactivated, shallowRef, watch, type Ref } from 'vue';
 import { isRtl } from '../composables/roving-cells';
 import type { CalendarItem } from '../data/events';
-import { addDays, DAY, weekdayOf, type Marker } from '../time/marker';
+import { addDays, DAY, startOfDay, weekdayOf, type Marker } from '../time/marker';
 import { scrollAtEdge } from './edge-scroll';
-import { dragTo, hitIn, isDayLane, readLane, selectBetween, stretchTo, type Hit, type Lane, type Preview } from './lanes';
-import { canMove, canResize, checkPlacement, decide, type Board, type Decision, type GestureRequest, type KoreCalendarRejection } from './rules';
+import { dragTo, hitIn, isDayLane, leastOf, readLane, selectBetween, stretchTo, type Hit, type Lane, type Preview } from './lanes';
+import { canMove, canResize, checkPlacement, decide, stepFrom, type Board, type Decision, type GestureRequest, type KoreCalendarRejection } from './rules';
 
 /** Con el dedo hay que mantener pulsado: deslizar desplaza la página. */
 const HOLD = 450;
+/** Lo que hay que moverse para que sea un arrastre, y no un clic. */
+const SLOP = 4;
 
 export interface GestureSettings {
     root: Readonly<Ref<HTMLElement | null>>;
@@ -29,9 +31,11 @@ export interface GestureSettings {
     /** Los días y recursos en columnas, en las vistas por horas. */
     columns: () => readonly { date: Marker; resource: string | null }[];
     commit: (item: CalendarItem, request: GestureRequest) => Promise<boolean>;
-    select: (preview: Preview) => void;
+    /** `short`: un solo paso, por si lo que se crea con un clic no cabe entero. */
+    select: (preview: Preview, short?: Preview) => void;
     /** Lo que se dice en cada paso del teclado. */
-    say: (item: CalendarItem, state: 'grabbed' | 'moving' | 'resizing' | 'cancelled', preview: Preview, decision: Decision | null) => void;
+    say: (item: CalendarItem, state: 'grabbed' | 'moving' | 'resizing', preview: Preview, decision: Decision | null) => void;
+    sayCancelled: () => void;
 }
 
 interface Drag {
@@ -45,6 +49,9 @@ interface Drag {
     startY: number;
     x: number;
     y: number;
+    /** Por dónde ha pasado el puntero: en un borde, solo se desplaza hacia donde se ha movido. */
+    low: { x: number; y: number };
+    high: { x: number; y: number };
     isTouch: boolean;
     hold: ReturnType<typeof setTimeout> | undefined;
     isActive: boolean;
@@ -66,6 +73,8 @@ export function useCalendarGestures(settings: GestureSettings) {
     const rejection = shallowRef<KoreCalendarRejection | null>(null);
     /** El que se está moviendo. */
     const heldKey = shallowRef<string | null>(null);
+    /** De dónde se cogió: su fila no se puede quitar de la página mientras dure. */
+    const heldLane = shallowRef<Lane | null>(null);
     let drag: Drag | null = null;
     let grab: Grab | null = null;
     let suppressClick = false;
@@ -97,7 +106,7 @@ export function useCalendarGestures(settings: GestureSettings) {
         (to !== null && settings.board().rules.resourceEditable ? to : from ?? (item.resourceIds.length ? to : null));
 
     function requestOf({ type, from, to, fromStart }: Drag, item: CalendarItem): GestureRequest {
-        if (type === 'resize') return { action: 'resize', key: item.key, edge: stretchTo(item, from, to, fromStart), fromStart };
+        if (type === 'resize') return { action: 'resize', key: item.key, edge: stretchTo(item, from, to, fromStart, settings.board().rules), fromStart };
         const { start, allDay } = dragTo(item, from, to);
         const resource = resourceFor(item, from.lane.resource, to.lane.resource);
         return { action: 'move', key: item.key, start, allDay, resourceId: resource, fromResourceId: resource === null ? null : from.lane.resource };
@@ -129,7 +138,10 @@ export function useCalendarGestures(settings: GestureSettings) {
         const isTimeline = drag.from.lane.kind === 'timeline';
         // Por el carril de todo el día se pasa sin que la rejilla se mueva.
         const y = drag.to.lane.kind !== 'allday' && !(isStretch && isTimeline);
-        if (scrollAtEdge(settings.root.value!.querySelector('.kore-calendar-scroll') ?? settings.root.value!, drag.x, drag.y, { x: true, y })) update();
+        const { low, high } = drag;
+        const allows = (axis: 'x' | 'y', way: number): boolean =>
+            (axis === 'x' || y) && (way < 0 ? high[axis] - drag![axis] : drag![axis] - low[axis]) > SLOP;
+        if (scrollAtEdge(settings.root.value!.querySelector('.kore-calendar-scroll') ?? settings.root.value!, drag.x, drag.y, allows)) update();
         drag.frame = requestAnimationFrame(loop);
     }
 
@@ -139,6 +151,7 @@ export function useCalendarGestures(settings: GestureSettings) {
         drag.hold = undefined;
         drag.isActive = true;
         heldKey.value = drag.key;
+        heldLane.value = drag.from.lane;
         // Con la captura, un iframe que haya en medio no se queda los movimientos.
         settings.root.value?.setPointerCapture?.(drag.pointer);
         getSelection()?.removeAllRanges();
@@ -149,18 +162,28 @@ export function useCalendarGestures(settings: GestureSettings) {
         update();
     }
 
+    /** El borde del evento queda fuera de su asa, y quien lo coge por ahí quiere estirarlo. */
+    function startHandle(eventEl: HTMLElement, x: number): HTMLElement | null {
+        const handle = eventEl.querySelector<HTMLElement>('.kore-calendar-resize-x[data-kore-resize="start"]');
+        const box = handle?.getBoundingClientRect();
+        return box?.width && (isRtl(eventEl) ? x >= box.right : x <= box.left) ? handle : null;
+    }
+
     function onPointerdown(event: PointerEvent): void {
         const root = settings.root.value;
         const origin = event.target as HTMLElement;
+        dropLost();
         if (!root || drag || grab || event.button !== 0 || event.ctrlKey) return;
         const eventEl = origin.closest<HTMLElement>('[data-kore-event]');
-        const handle = origin.closest<HTMLElement>('[data-kore-resize]');
+        const control = origin.closest('button, a, input, select, textarea, [contenteditable]');
+        const handle = origin.closest<HTMLElement>('[data-kore-resize]') ?? (eventEl && startHandle(eventEl, event.clientX));
         const { rules } = settings.board();
         const key = eventEl?.dataset.koreEvent ?? null;
         const item = itemOf(key);
         let type: Drag['type'];
         if (eventEl) {
-            if (!item || settings.isSaving(item.key)) return;
+            // Un control dentro del slot `event` es suyo.
+            if (!item || settings.isSaving(item.key) || (control && control !== eventEl && eventEl.contains(control))) return;
             if (handle && canResize(item, rules)) type = 'resize';
             else if (canMove(item, rules)) type = 'move';
             else return;
@@ -170,7 +193,7 @@ export function useCalendarGestures(settings: GestureSettings) {
             // lector de pantalla: cuenta lo que se ve dentro.
             const isCovered = [...document.querySelectorAll('[data-kore-layer]:not([role=region])')]
                 .some((layer) => !layer.contains(root) && [...layer.children].some((child) => child.getBoundingClientRect().height > 1));
-            if (!rules.creatable || isCovered || origin.closest('button, a, input, select, textarea') || !origin.closest('[data-kore-lane]')) return;
+            if (!rules.creatable || isCovered || control || !origin.closest('[data-kore-lane]')) return;
             type = 'select';
         }
         const from = hitAt(event.clientX, event.clientY);
@@ -183,6 +206,8 @@ export function useCalendarGestures(settings: GestureSettings) {
             key: item?.key ?? null,
             fromStart: handle?.dataset.koreResize === 'start',
             startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY,
+            low: { x: event.clientX, y: event.clientY },
+            high: { x: event.clientX, y: event.clientY },
             hold: isTouch ? setTimeout(begin, HOLD) : undefined,
             isActive: false,
             frame: 0,
@@ -201,11 +226,15 @@ export function useCalendarGestures(settings: GestureSettings) {
         if (event.pointerId !== drag?.pointer) return;
         drag.x = event.clientX;
         drag.y = event.clientY;
+        for (const axis of ['x', 'y'] as const) {
+            drag.low[axis] = Math.min(drag.low[axis], drag[axis]);
+            drag.high[axis] = Math.max(drag.high[axis], drag[axis]);
+        }
         if (drag.isActive) return update();
         const moved = Math.hypot(drag.x - drag.startX, drag.y - drag.startY);
         // Se movió antes de tiempo: era un desplazamiento de la página.
         if (drag.isTouch) return void (moved > 8 && stop(false));
-        if (moved > 4) begin();
+        if (moved > SLOP) begin();
     }
 
     function onUp(event: PointerEvent): void {
@@ -235,7 +264,7 @@ export function useCalendarGestures(settings: GestureSettings) {
     }
 
     function clear(): void {
-        preview.value = rejection.value = heldKey.value = null;
+        preview.value = rejection.value = heldKey.value = heldLane.value = null;
     }
 
     function stop(isDrop: boolean): void {
@@ -256,7 +285,7 @@ export function useCalendarGestures(settings: GestureSettings) {
             // Un solo clic en un hueco también lo elige.
             if (isDrop && done.type === 'select') {
                 const hole = selectBetween(done.from, done.from);
-                settings.select(hole.allDay ? hole : { ...hole, end: hole.start + settings.timedSeconds() });
+                settings.select(hole.allDay ? hole : { ...hole, end: hole.start + settings.timedSeconds() }, hole);
             }
             return;
         }
@@ -294,9 +323,12 @@ export function useCalendarGestures(settings: GestureSettings) {
         const byDay = item.allDay || isDayLane(lane);
 
         if (held.isResize) {
-            const least = byDay ? DAY : lane.step;
-            const by = byDay || (isSide && lane.kind !== 'timeline') ? DAY : lane.step;
-            held.end = Math.max(held.end + way * by, held.start + (item.allDay ? DAY : Math.min(least, item.end - item.start)));
+            // Su último día: el final no entra.
+            const last = startOfDay(held.end - 1);
+            const end = byDay || (isSide && lane.kind !== 'timeline')
+                ? held.end + besideDay(last, way) - last
+                : stepFrom(held.end, way * lane.step, settings.board().rules);
+            held.end = Math.max(end, held.start + (byDay && !item.allDay ? Math.min(DAY, item.end - item.start) : leastOf(item, lane.step)));
             return;
         }
         if (lane.kind === 'timeline' && !isSide) {
@@ -348,12 +380,14 @@ export function useCalendarGestures(settings: GestureSettings) {
             }
             const item = itemOf(target.dataset.koreEvent ?? null);
             const el = target.closest<HTMLElement>('[data-kore-lane]');
-            if (event.key !== ' ' || !item || !el || settings.isSaving(item.key) || !canMove(item, settings.board().rules)) return;
+            const { rules } = settings.board();
+            if (event.key !== ' ' || !item || !el || settings.isSaving(item.key) || !(canMove(item, rules) || canResize(item, rules))) return;
             handled();
             if (event.repeat) return;
             const lane = readLane(el);
             grab = { key: item.key, lane, start: item.start, end: item.end, resource: lane.resource, isResize: false };
             heldKey.value = item.key;
+            heldLane.value = lane;
             preview.value = { start: item.start, end: item.end, allDay: item.allDay, resource: lane.resource };
             settings.say(item, 'grabbed', preview.value, null);
             return;
@@ -364,7 +398,9 @@ export function useCalendarGestures(settings: GestureSettings) {
         if (!item) return release();
         if (/^Arrow/.test(event.key)) {
             handled();
-            const isResize = event.shiftKey && canResize(item, settings.board().rules);
+            const { rules } = settings.board();
+            // Si no se puede mover, las flechas solas también lo estiran.
+            const isResize = canResize(item, rules) && (event.shiftKey || !canMove(item, rules));
             if (isResize !== held.isResize) {
                 // Un solo cambio cada vez: o se mueve o se estira.
                 Object.assign(held, { start: item.start, end: item.end, resource: held.lane.resource, isResize });
@@ -376,14 +412,17 @@ export function useCalendarGestures(settings: GestureSettings) {
             void nextTick(() => settings.root.value?.querySelector('[data-kore-preview]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }));
         } else if (event.key === 'Escape' || event.key === 'Tab') {
             if (event.key === 'Escape') handled();
-            settings.say(item, 'cancelled', preview.value!, null);
+            settings.sayCancelled();
             release();
         } else if (event.key === 'Enter' || event.key === ' ') {
             handled();
             if (event.repeat) return;
             const request = grabRequest(held, item);
             release();
-            void settings.commit(item, request).then(() => refocus(item));
+            const saving = settings.commit(item, request);
+            // Ya se ve en su sitio nuevo, aunque tarde en guardarse.
+            void refocus(item);
+            void saving.then(() => refocus(item));
         } else if (!/^(Shift|Control|Alt|Meta)$/.test(event.key)) {
             handled();
         }
@@ -395,23 +434,36 @@ export function useCalendarGestures(settings: GestureSettings) {
         const root = settings.root.value;
         if (!root || (document.activeElement && document.activeElement !== document.body)) return;
         const find = (name: string, value: string): HTMLElement | null => root.querySelector(`[data-kore-${name}="${CSS.escape(value)}"]`);
-        (find('event', item.key) ?? find('event-id', String(item.event.id)))?.focus({ preventScroll: true });
+        const el = find('event', item.key) ?? find('event-id', String(item.event.id)) ?? root.querySelector<HTMLElement>('[data-kore-calendar-cell][tabindex="0"]');
+        // Se ha ido de la vista: al calendario, y no al principio de la página.
+        if (!el) root.tabIndex = -1;
+        (el ?? root).focus({ preventScroll: true });
     }
 
     /** Irse a otro sitio lo suelta donde estaba. */
     function onFocusout(event: FocusEvent): void {
-        const item = grab && itemOf(grab.key);
         if (!grab || (event.target as HTMLElement).dataset.koreEvent !== grab.key) return;
-        if (item && preview.value) settings.say(item, 'cancelled', preview.value, null);
+        settings.sayCancelled();
         release();
     }
 
     const cancel = (): void => {
         stop(false);
-        if (grab) release();
+        if (!grab) return;
+        settings.sayCancelled();
+        release();
     };
     // Si llega otra lista a mitad, lo que se estaba moviendo puede no existir ya.
     watch(() => heldKey.value !== null && !itemOf(heldKey.value), (isGone) => isGone && cancel());
+    /** Safari y Firefox no avisan si se quita de la página el elemento que tenía el foco: sin él no llegan las teclas. */
+    function dropLost(): void {
+        if (grab && (document.activeElement as HTMLElement | null)?.dataset.koreEvent !== grab.key) cancel();
+    }
+    // Lo que otro acaba de guardar, o unas reglas nuevas, pueden cambiar si cabe.
+    watch(settings.board, () => {
+        update();
+        dropLost();
+    }, { flush: 'post' });
     onDeactivated(cancel);
     onBeforeUnmount(cancel);
 
@@ -419,6 +471,7 @@ export function useCalendarGestures(settings: GestureSettings) {
         preview,
         isInvalid: computed(() => rejection.value !== null),
         heldKey,
+        heldLane,
         cancel,
         onPointerdown,
         onClickCapture,

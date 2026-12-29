@@ -117,22 +117,23 @@ En el navegador basta con decir qué se puede y recoger los eventos nuevos:
 | `creatable` | `false` | Elegir un hueco: emite `select` |
 | `resourceEditable` | `true` | Pasar de un recurso a otro |
 | `snapMinutes` | `slotMinutes` | A qué se ajusta |
+| `snapOffsetMinutes` | `slotMinTime` | Desde dónde se cuentan esos pasos, en minutos desde medianoche. Con Rust llega de `Rules::slot_min`: si la rejilla no empieza en un paso (`08:15` con pasos de 30), ponlo también allí |
 | `keepDuration` | `false` | Conservar lo que duraba al pasar de día completo a con hora, y al revés |
 | `overlap`, `createOverlap` | `true` | Dejar que se solapen |
 | `withinHours`, `createWithinHours` | `false` | Solo dentro del horario |
 | `validFrom`, `validUntil` | — | Los límites |
 
-Para guardarlo en algún sitio, `action` recibe el cambio. El evento se ve ya en su destino, atenuado; si la promesa falla, vuelve, con el mensaje del error en un aviso. Varios seguidos se guardan de uno en uno.
+Para guardarlo en algún sitio, `action` recibe el cambio. El evento se ve ya en su destino, atenuado; si la promesa falla, vuelve, con el mensaje del error en un aviso. Varios seguidos se guardan de uno en uno. Si `action` escribe en la lista lo que dijo el servidor, eso es lo que queda. Con un `AbortError` el evento vuelve sin decir que ha fallado: es para cuando no se sabe si llegó.
 
 ```ts
 const guardar = ({ event, start, end, resourceIds }: KoreCalendarChange) => api.patch(`/citas/${event.id}`, { start, end, resourceIds });
 ```
 
-`undoable` ofrece «Deshacer», salvo en las series.
+`undoable` ofrece «Deshacer» para el último cambio, salvo en las series. El aviso se quita al hacer otro cambio y al desmontar el calendario.
 
 ### Con Rust
 
-`action` en `useCalendarVisit` manda el gesto por POST, con la vista y la fecha en la dirección. Las reglas llegan en la página: `Calendar::new(reloj).rules(Rules { editable: true, ..Rules::default() })`.
+`action` en `useCalendarVisit` manda el gesto por POST, con la vista y la fecha en la dirección. Navegar espera a que se guarde, y guardar, a que llegue lo que se ha pedido. Las reglas llegan en la página: `Calendar::new(reloj).rules(Rules { editable: true, ..Rules::default() })`.
 
 ```rust
 pub async fn store(Query(consulta): Query<Consulta>, request: laravel::Request) -> laravel::Result<Redirect> {
@@ -154,7 +155,7 @@ pub async fn store(Query(consulta): Query<Consulta>, request: laravel::Request) 
 
 El navegador adelanta la respuesta con las mismas reglas, pero **decide Rust**. Un rechazo con `to_json()` se traduce al idioma del calendario; cualquier otro mensaje de validación se enseña tal cual.
 
-Para deshacer, guarda `cambio.undo()` en la sesión y aplícalo con `Calendar::restore` cuando llegue `Request::Undo`. La demo tiene el controlador completo.
+Para deshacer, guarda `cambio.undo()` en la sesión y aplícalo con `Calendar::restore` cuando llegue `Request::Undo { id }`: si lo guardado es de otro evento, lo rechaza. La demo tiene el controlador completo.
 
 En una fecha de una serie se pregunta antes si el cambio es para esa, para las siguientes o para todas.
 

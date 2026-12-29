@@ -5,11 +5,10 @@ const EDGE = 48;
 const covered = (el: Element, name: 'head' | 'gutter', side: 'height' | 'width'): number =>
     el.querySelector(`[data-kore-${name}]`)?.getBoundingClientRect()[side] ?? 0;
 
-/** Dice si ha movido algo. */
-export function scrollAtEdge(from: Element, x: number, y: number, axes: { x: boolean; y: boolean }): boolean {
+/** Dice si ha movido algo. `allows`: hacia dónde se puede; −1 es hacia arriba o hacia la izquierda. */
+export function scrollAtEdge(from: Element, x: number, y: number, allows: (axis: 'x' | 'y', way: number) => boolean): boolean {
     let hasMoved = false;
     for (const axis of ['y', 'x'] as const) {
-        if (!axes[axis]) continue;
         const isY = axis === 'y';
         const [at, size, name] = isY ? [y, window.innerHeight, 'scrollTop' as const] : [x, window.innerWidth, 'scrollLeft' as const];
         for (let node: Element | null = from; node; node = node.parentElement) {
@@ -23,7 +22,7 @@ export function scrollAtEdge(from: Element, x: number, y: number, axes: { x: boo
                 const start = Math.max((isY ? box?.top : box?.left) ?? 0, 0) + EDGE + (isY || !isRtl ? inset : 0);
                 const by = at > end ? at - end : at < start ? at - start : 0;
                 const was = node[name];
-                if (by) node.scrollBy({ [isY ? 'top' : 'left']: Math.sign(by) * Math.max(1, Math.min(Math.abs(by), EDGE) / 4), behavior: 'instant' });
+                if (by && allows(axis, Math.sign(by))) node.scrollBy({ [isY ? 'top' : 'left']: Math.sign(by) * Math.max(1, Math.min(Math.abs(by), EDGE) / 4), behavior: 'instant' });
                 if (node[name] !== was) {
                     hasMoved = true;
                     break;

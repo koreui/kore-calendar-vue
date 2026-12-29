@@ -4,7 +4,7 @@ import type { ResolvedSettings } from '../config';
 import type { CalendarItem, KoreCalendarEvent } from '../data/events';
 import type { KoreCalendarResource } from '../data/resources';
 import type { CalendarFormatter } from '../format';
-import type { Preview } from '../interaction/lanes';
+import type { Lane, Preview } from '../interaction/lanes';
 import type { KoreCalendarMessages } from '../locale/es';
 
 export interface CalendarContext {
@@ -30,6 +30,8 @@ export interface CalendarContext {
     /** Ahí no cabe. */
     readonly isInvalid: boolean;
     readonly heldKey: string | null;
+    /** De qué carril se ha cogido. */
+    readonly heldLane: Lane | null;
     isSaving(key: string): boolean;
     /** Los textos de ayuda del teclado. */
     readonly helpId: string;

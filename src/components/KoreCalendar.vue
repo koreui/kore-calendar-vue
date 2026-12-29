@@ -163,7 +163,8 @@ const rules = computed(() => resolveRules(props.rules, {
     allDayDays: settings.value.defaultAllDayDays,
 }));
 const byResourceId = computed(() => new Map(nodes.value.map((node) => [node.id, node])));
-const board = computed<Board>(() => ({ items: read.value, rules: rules.value, hours: hours.value, resources: byResourceId.value }));
+/** Con lo que se está guardando ya en su sitio nuevo. */
+const board = computed<Board>(() => ({ items: items.value, rules: rules.value, hours: hours.value, resources: byResourceId.value }));
 
 const announcement = shallowRef('');
 function announce(message: string): void {
@@ -173,6 +174,7 @@ function announce(message: string): void {
 }
 const asking = shallowRef<{ title: string; question: string; choose: (scope: KoreCalendarScope | null) => void } | null>(null);
 const root = useTemplateRef<HTMLElement>('root');
+const timeline = useTemplateRef<InstanceType<typeof CalendarTimeline>>('timeline');
 const id = useId();
 const { items, commit, submit, remove, isSaving, reasonOf, refuse, describe, write } = useCalendarChanges({
     base: read,
@@ -281,28 +283,30 @@ const gestures = useCalendarGestures({
     isSaving,
     hiddenDays: () => settings.value.hiddenDays,
     timedSeconds: () => rules.value.timedSeconds,
-    rows: () => (layout.value.kind === 'timeline' ? layout.value.rows.flatMap((row) => (row.type === 'group' ? [] : [row.resource?.id ?? null])) : []),
+    rows: () => timeline.value?.resourceIds ?? [],
     columns: () => (layout.value.kind === 'time-grid' ? layout.value.columns.map(({ date: day, resource }) => ({ date: day, resource: resource?.id ?? null })) : []),
     commit,
-    select({ start, end, allDay, resource }: Preview) {
-        const to = { start, end, allDay, resourceIds: resource === null ? [] : [resource] };
-        const rejected = checkPlacement(to, null, board.value);
-        if (rejected) return refuse('create_rejected', rejected);
+    select(whole: Preview, short?: Preview) {
+        const check = ({ resource, ...to }: Preview) => checkPlacement({ ...to, resourceIds: resource === null ? [] : [resource] }, null, board.value);
+        const rejected = check(whole);
+        const isShort = rejected && short && !check(short);
+        if (rejected && !isShort) return refuse('create_rejected', rejected);
+        const { start, end, allDay, resource } = isShort ? short : whole;
         emit('select', { start: write(start, allDay), end: write(end, allDay), allDay, resourceId: resource === null ? null : byResourceId.value.get(resource)?.resource.id ?? resource });
         if (props.form) openForm(null, { start, end, allDay, resourceId: resource });
     },
     say(item, state, to, decision) {
         const placement = { ...to, resourceIds: [] };
         const where = to.resource === null ? '' : `, ${byResourceId.value.get(to.resource)?.resource.title ?? to.resource}`;
-        if (state === 'cancelled') return announce(text('kbd_cancelled'));
         const what = describe(state === 'resizing' ? 'resize' : 'move', item, placement) + where;
         const more = state === 'grabbed' ? text('kbd_grabbed') : decision && 'rejected' in decision ? reasonOf(decision.rejected) : '';
         announce(state === 'grabbed' ? `${item.event.title}. ${more}` : `${what}. ${more}`.trim());
     },
+    sayCancelled: () => announce(text('kbd_cancelled')),
 });
 const isInteractive = computed(() => view.value !== 'list' && (rules.value.editable || rules.value.creatable || read.value.some(({ event }) => event.canMove || event.canResize)));
 // En otra vista o en otras fechas, lo que se arrastraba ya no está debajo.
-watch(range, () => gestures.cancel());
+watch(() => [view.value, range.value.render.start, range.value.render.end].join(), () => gestures.cancel());
 
 /** Cada vez que se abre es otro formulario, con sus datos. */
 const editing = shallowRef<{ key: number; item: CalendarItem | null; opened: FormStart } | null>(null);
@@ -362,6 +366,7 @@ provide(CALENDAR_CONTEXT, reactive({
     preview: gestures.preview,
     isInvalid: gestures.isInvalid,
     heldKey: gestures.heldKey,
+    heldLane: gestures.heldLane,
     isSaving,
     helpId: `${id}-mover`,
     createHelpId: `${id}-crear`,
@@ -422,7 +427,7 @@ defineExpose({ previous, next, today, create, edit });
         <CalendarList v-else-if="layout.kind === 'list'" :layout :title :loading>
             <template v-if="$slots.empty" #empty><slot name="empty" /></template>
         </CalendarList>
-        <CalendarTimeline v-else-if="layout.kind === 'timeline'" :key="view" :layout :title :axis="range.render" :now :backgrounds>
+        <CalendarTimeline v-else-if="layout.kind === 'timeline'" ref="timeline" :key="view" :layout :title :axis="range.render" :now :backgrounds>
             <template v-if="$slots.resource" #resource="scope"><slot name="resource" v-bind="scope" /></template>
         </CalendarTimeline>
         <CalendarTimeGrid v-else :layout :title :slot-min="slotSpan.min" :slot-max="slotSpan.max" :backgrounds />

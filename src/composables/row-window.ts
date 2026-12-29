@@ -1,4 +1,4 @@
-/** Qué filas se pintan: con cientos de recursos, solo las que se ven y una pantalla más a cada lado. */
+/** Qué filas se pintan: con cientos de recursos, solo las que se ven, una pantalla más a cada lado y `keep`. */
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch, type Ref } from 'vue';
 
 /** Sin medir todavía, como en el servidor. */
@@ -15,7 +15,7 @@ function indexAt(offsets: readonly number[], at: number): number {
     return low;
 }
 
-export function useRowWindow(scroller: Readonly<Ref<HTMLElement | null>>, heights: () => readonly number[], after: () => number) {
+export function useRowWindow(scroller: Readonly<Ref<HTMLElement | null>>, heights: () => readonly number[], after: () => number, keep: () => number) {
     const top = shallowRef(0);
     const size = shallowRef(0);
     let frame = 0;
@@ -34,8 +34,20 @@ export function useRowWindow(scroller: Readonly<Ref<HTMLElement | null>>, height
         if (!isActive.value) return total;
         return Math.min(total, size.value ? indexAt(offsets.value, top.value + 2 * size.value) + 1 : FIRST_ROWS);
     });
-    const before = computed(() => offsets.value[from.value] ?? 0);
-    const rest = computed(() => offsets.value.at(-1)! - (offsets.value[to.value] ?? 0));
+    /** Las filas que se pintan, con el hueco que deja cada una por encima. */
+    const shown = computed(() => {
+        const indexes = Array.from({ length: Math.max(0, to.value - from.value) }, (_, i) => from.value + i);
+        const kept = keep();
+        if (kept >= 0 && kept < from.value) indexes.unshift(kept);
+        else if (kept >= to.value) indexes.push(kept);
+        let end = 0;
+        return indexes.map((index) => {
+            const gap = offsets.value[index]! - end;
+            end = offsets.value[index + 1]!;
+            return { index, gap };
+        });
+    });
+    const rest = computed(() => offsets.value.at(-1)! - (offsets.value[(shown.value.at(-1)?.index ?? -1) + 1] ?? 0));
 
     const measure = (): void => {
         if (!scroller.value) return;
@@ -59,5 +71,5 @@ export function useRowWindow(scroller: Readonly<Ref<HTMLElement | null>>, height
         cancelAnimationFrame(frame);
         observer?.disconnect();
     });
-    return { isActive, from, to, before, rest, onScroll };
+    return { isActive, shown, rest, onScroll };
 }

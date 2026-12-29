@@ -16,26 +16,29 @@ const acaba = (visita: Visita, interrupted = false): void => {
     visita.options.onFinish(visita);
     avisa('finish', visita);
 };
-vi.mock('@inertiajs/vue3', () => ({
-    usePage: () => pagina,
-    router: {
-        get(url: string, _: unknown, options: any) {
-            const visita: Visita = { url: new URL(url, location.origin), only: options.only ?? [], replace: options.replace, method: 'get', async: Boolean(options.async), prefetch: false, interrupted: false, options };
-            if (!avisa('before', visita)) return;
-            // Como Inertia: una visita normal corta la anterior.
-            if (!visita.async && enCurso) acaba(enCurso, true);
-            visitas.push(visita);
-            if (!visita.async) enCurso = visita;
-            options.onCancelToken?.({ cancel: () => acaba(visita) });
-            avisa('start', visita);
-        },
+vi.mock('@inertiajs/vue3', () => {
+    const visit = (method: string, url: string, options: any): void => {
+        const visita: Visita = { url: new URL(url, location.origin), only: options.only ?? [], replace: options.replace, method, async: Boolean(options.async), prefetch: false, interrupted: false, options };
+        if (!avisa('before', visita)) return;
+        // Como Inertia: una visita normal corta la anterior.
+        if (!visita.async && enCurso) acaba(enCurso, true);
+        visitas.push(visita);
+        if (!visita.async) enCurso = visita;
+        options.onCancelToken?.({ cancel: () => acaba(visita) });
+        options.onStart?.(visita);
+        avisa('start', visita);
+    };
+    return { usePage: () => pagina, router: {
+        get: (url: string, _: unknown, options: any) => visit('get', url, options),
+        post: (url: string, _: unknown, options: any) => visit('post', url, options),
+        reload: (options: any) => visit('reload', pagina.url, { ...options, async: true }),
         on(name: string, listener: (event: any) => void) {
             const oye = (event: Event) => void (listener(event) as unknown === false && event.preventDefault());
             document.addEventListener(`inertia:${name}`, oye);
             return () => document.removeEventListener(`inertia:${name}`, oye);
         },
-    },
-}));
+    } };
+});
 
 const datos = (): KoreCalendarPage => ({ view: 'month', date: '2026-10-14 00:00:00', events: [] });
 let montado: VueWrapper | undefined;
@@ -114,4 +117,71 @@ it('no corta un enlace a otra página que se acaba de pulsar', async () => {
     a!['onUpdate:view']('week');
     await flushPromises();
     expect([a!.loading, visitas.length]).toEqual([false, 0]);
+});
+
+const mueve = { request: { action: 'move' } } as any;
+const guarda = (visita: Visita): void => {
+    visita.options.onSuccess();
+    acaba(visita);
+};
+const metodos = () => visitas.map(({ method }) => method);
+
+it('navegar espera a que se guarde, y no lo corta', async () => {
+    const [a] = montar({ action: '/guardar', only: ['a'] });
+    const hecho = a!.action!(mueve);
+    await flushPromises();
+    a!['onUpdate:date']('2026-11-01');
+    await flushPromises();
+    // Ya se enseña lo pedido, aunque aún no se haya enviado.
+    expect([metodos(), a!.date, a!.loading]).toEqual([['post'], '2026-11-01', true]);
+    guarda(visitas[0]!);
+    await hecho;
+    await flushPromises();
+    expect(metodos()).toEqual(['post', 'get']);
+    acaba(visitas[1]!);
+    expect(a!.loading).toBe(false);
+});
+
+it('guardar espera a que llegue lo que se ha pedido, y busca el evento donde estaba', async () => {
+    const [a] = montar({ action: '/guardar' });
+    a!['onUpdate:view']('week');
+    await flushPromises();
+    void a!.action!(mueve);
+    await flushPromises();
+    expect(metodos()).toEqual(['get']);
+    acaba(visitas[0]!);
+    await flushPromises();
+    expect(metodos()).toEqual(['get', 'post']);
+    expect(visitas[1]!.url.search).toBe('?view=month&date=2026-10-14');
+    guarda(visitas[1]!);
+});
+
+it('si otra visita corta el guardado, vuelve a pedir los datos en vez de decir que falló', async () => {
+    const [a] = montar({ action: '/guardar', only: ['a'] });
+    const hecho = a!.action!(mueve).catch((error: Error) => error.name);
+    await flushPromises();
+    const otra = { url: new URL('/citas?q=2', location.origin), only: [], method: 'get', replace: false, async: false, prefetch: false } as unknown as Visita;
+    otra.options = { onFinish: () => {} };
+    acaba(visitas[0]!, true);
+    avisa('start', otra);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(metodos()).toEqual(['post']);
+    acaba(otra);
+    await flushPromises();
+    expect(metodos()).toEqual(['post', 'reload']);
+    expect(visitas[1]!.only).toEqual(['a']);
+    acaba(visitas[1]!);
+    expect(await hecho).toBe('AbortError');
+});
+
+it('un error del servidor sí falla, y no deja esperando a nadie', async () => {
+    const [a] = montar({ action: '/guardar' });
+    const hecho = a!.action!(mueve).catch((error: Error) => error.message);
+    await flushPromises();
+    a!['onUpdate:view']('week');
+    visitas[0]!.options.onError({ evento: 'No' });
+    acaba(visitas[0]!);
+    expect(await hecho).toBe('No');
+    await flushPromises();
+    expect(metodos()).toEqual(['post', 'get']);
 });

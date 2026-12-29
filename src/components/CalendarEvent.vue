@@ -28,11 +28,13 @@ const href = computed(() => safeUrl(props.item.event.url));
 const isClickable = computed(() => calendar.isClickable(props.item) && !href.value);
 const isMovable = computed(() => !props.fixed && calendar.canMove(props.item));
 const isResizable = computed(() => !props.fixed && props.look !== 'dot' && calendar.canResize(props.item));
-const isButton = computed(() => isClickable.value || (isMovable.value && !href.value));
+/** Con el teclado se agarra también el que solo se puede estirar. */
+const isGrabbable = computed(() => isMovable.value || (!props.fixed && calendar.canResize(props.item)));
+const isButton = computed(() => isClickable.value || (isGrabbable.value && !href.value));
 
 function onKeydown(event: KeyboardEvent): void {
-    // En uno que se mueve, Espacio lo agarra.
-    if (!isClickable.value || (event.key === ' ' && isMovable.value) || event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+    // En uno que se puede cambiar, Espacio lo agarra.
+    if (!isClickable.value || (event.key === ' ' && isGrabbable.value) || event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
     if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
     if (!event.repeat) calendar.click(props.item, event);
     event.preventDefault();
@@ -45,9 +47,9 @@ function onKeydown(event: KeyboardEvent): void {
         :href
         :role="isButton ? 'button' : undefined"
         :tabindex="isButton ? 0 : undefined"
-        :aria-describedby="isMovable ? calendar.helpId : undefined"
+        :aria-describedby="isGrabbable ? calendar.helpId : undefined"
         :aria-busy="calendar.isSaving(item.key) || undefined"
-        :draggable="href && isMovable ? false : undefined"
+        :draggable="href && isGrabbable ? false : undefined"
         :data-kore-event="item.key"
         :data-kore-event-id="item.event.id"
         :data-movable="isMovable ? '' : undefined"
