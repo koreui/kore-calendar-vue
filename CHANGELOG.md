@@ -1,5 +1,10 @@
 # Changelog
 
+## Sin publicar
+
+- La librería se publica en un archivo por módulo, como `@kore-ui/vue`: se carga solo lo que se usa. No cambia cómo se importa.
+- `KoreCalendar`: documento nuevo, con todas las props, y corregido el ejemplo de Rust de las series.
+
 ## 0.1.0 (2026-12-29)
 
 - Las nueve vistas, los gestos con ratón, dedo y teclado, el formulario, las series y `useCalendarVisit()`.
