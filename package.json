@@ -1,0 +1,46 @@
+{
+    "name": "@kore-ui/calendar-vue",
+    "version": "0.1.0",
+    "private": true,
+    "description": "Calendario y recursos para Vue 3 e Inertia, con el aspecto de @kore-ui/vue",
+    "license": "MIT",
+    "type": "module",
+    "sideEffects": [
+        "**/*.css"
+    ],
+    "files": [
+        "dist",
+        "docs",
+        "theme",
+        "THIRD-PARTY-NOTICES.md"
+    ],
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        }
+    },
+    "scripts": {
+        "build": "vite build && vue-tsc -p tsconfig.build.json && node scripts/dts-extensions.mjs",
+        "dev": "vite build --watch",
+        "test": "vitest run",
+        "test:watch": "vitest",
+        "types:check": "vue-tsc --noEmit",
+        "prepack": "npm run build"
+    },
+    "peerDependencies": {
+        "vue": "^3.5.0"
+    },
+    "devDependencies": {
+        "@types/node": "^24.0.0",
+        "@vitejs/plugin-vue": "^6.1.2",
+        "@vue/server-renderer": "^3.5.48",
+        "@vue/test-utils": "^2.6.0",
+        "jsdom": "^31.3.0",
+        "typescript": "^5.9.3",
+        "vite": "^8.4.6",
+        "vitest": "^5.1.2",
+        "vue": "^3.5.48",
+        "vue-tsc": "^3.4.5"
+    }
+}
