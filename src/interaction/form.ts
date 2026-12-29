@@ -25,7 +25,8 @@ export interface FormStart {
 }
 
 export const startOf = (item: CalendarItem): FormStart => ({
-    title: item.event.title,
+    // Lo que llega de una base de datos puede venir vacío.
+    title: item.event.title ?? '',
     start: item.start,
     end: item.hasEnd ? item.end : null,
     allDay: item.allDay,

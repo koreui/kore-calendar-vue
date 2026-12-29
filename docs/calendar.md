@@ -81,7 +81,7 @@ Si cambias `firstDay`, `hiddenDays`, `fixedWeeks` o `weekNumbers`, pon lo mismo 
 
 | Campo | |
 |---|---|
-| `id`, `title`, `start` | Obligatorios. `2026-10-12` o `2026-10-12 09:00` |
+| `id`, `title`, `start` | Obligatorios. `2026-10-12` o `2026-10-12 09:00`. Con el título vacío sale «(Sin título)» |
 | `end` | Sin él, una hora, o un día si es de día completo |
 | `allDay` | Sin decirlo, lo es si empieza y acaba en días sin hora |
 | `key` | Única por fecha. La pone Rust en las series |
@@ -101,7 +101,7 @@ Uno que no se entiende se salta, con un aviso en desarrollo.
 
 `{ id, title, group, color, order, parentId, businessHours, meta }`. Las vistas por recurso y los cronogramas solo se ofrecen si hay alguno. `group` los junta en grupos que se pliegan y `parentId` los sangra.
 
-En un cronograma por días, cada evento ocupa enteros los suyos; por horas mide lo que dura, y si es corto lleva el nombre al lado. Cada ranura mide como poco lo que ocupa su rótulo. Con más de 100 filas (`virtualizeAfter`), el cronograma solo pinta las que se ven.
+En un cronograma por días, cada evento ocupa enteros los suyos; por horas mide lo que dura, y si es corto lleva el nombre al lado. Donde no caben la hora y el nombre, se queda el nombre. Cada ranura mide como poco lo que ocupa su rótulo. Con más de 100 filas (`virtualizeAfter`), el cronograma solo pinta las que se ven.
 
 ## Cambiar eventos
 
@@ -129,7 +129,7 @@ Para guardarlo en algún sitio, `action` recibe el cambio. El evento se ve ya en
 const guardar = ({ event, start, end, resourceIds }: KoreCalendarChange) => api.patch(`/citas/${event.id}`, { start, end, resourceIds });
 ```
 
-`undoable` ofrece «Deshacer» para el último cambio, salvo en las series. El aviso se quita al hacer otro cambio y al desmontar el calendario.
+`undoable` ofrece «Deshacer» para el último cambio, salvo en las series, donde un aviso dice qué se ha movido. El aviso se quita al hacer otro cambio y al desmontar el calendario.
 
 ### Con Rust
 
@@ -167,6 +167,8 @@ En una fecha de una serie se pregunta antes si el cambio es para esa, para las s
 
 Con `form`, pulsar un evento lo abre para editarlo o eliminarlo, y elegir un hueco abre el de uno nuevo, igual que el botón «Nuevo evento» de la barra. Lo que se puede hacer lo dicen las reglas: un evento con `canMove: false` se abre con las fechas apagadas. Sigue abierto, con lo escrito, hasta que `action` termina bien.
 
+Con `timezone`, el formulario no admite una hora que se salte el cambio de hora de ese día.
+
 En los de día completo, la fecha de fin que se ve es el último día que ocupan. En el cambio, `end` sigue sin entrar.
 
 `:form="{ repeat: true }"` añade «Repetir» (cada día, de lunes a viernes, cada semana, mes o año) y «Hasta». Las fechas las calcula Rust: sin servidor no se repite nada. «De lunes a viernes» no puede empezar en fin de semana. Una serie ya creada no cambia de repetición desde aquí.
@@ -196,7 +198,7 @@ Con una `ref` se abre desde fuera: `create({ start: '2026-10-12 09:00' })`, sin 
 
 ### Con ratón, dedo y teclado
 
-- **Ratón:** arrastrar mueve, los bordes estiran y arrastrar en un hueco lo elige. Escape cancela. Cerca del borde, la rejilla se desplaza.
+- **Ratón:** arrastrar mueve, los bordes estiran y arrastrar en un hueco lo elige. Escape o soltar fuera del calendario cancela. Cerca del borde, la rejilla se desplaza.
 - **Dedo:** hay que mantener pulsado; deslizar desplaza la página.
 - **Teclado:** Espacio agarra el evento, las flechas lo mueven, Mayúsculas y flechas cambian el final, Intro guarda y Escape cancela. Intro sobre un día lo elige.
 
@@ -225,7 +227,9 @@ Con una `ref` se abre desde fuera: `create({ start: '2026-10-12 09:00' })`, sin 
 | `nextDayThreshold` | `00:00` | Lo que acaba antes de esta hora no ocupa el día siguiente. En un cronograma por días, lo que dura menos de 24 horas solo ocupa el día en que empieza |
 | `defaultMinutes`, `defaultAllDayDays` | `60`, `1` | Lo que dura un evento sin final |
 | `allDayMaxRows` | `5` | |
-| `slotEventOverlap`, `maxStack` | `true`, — | Se montan un poco; cuántos lado a lado |
+| `slotEventOverlap` | `true` | Los que coinciden se montan un poco |
+| `maxStack` | `'auto'` | Cuántos lado a lado; el resto, en «+N más». `'auto'`, los que se puedan leer según el ancho; `null`, todos |
+| `showUnassigned` | `true` | En las vistas por recurso, una columna o fila «Sin recurso» si hay eventos sin recurso o con uno que no existe |
 | `datesAboveResources` | `false` | |
 | `timelineSlotMinutes` | 60 y 1440 | Un número, o uno por vista |
 | `eventOrder` | `start,-duration,allDay,title` | Un campo desconocido se busca en `meta` |

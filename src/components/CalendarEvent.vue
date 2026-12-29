@@ -24,9 +24,12 @@ const calendar = useCalendarContext();
 const linkTag = useLinkTag();
 
 const start = computed(() => calendar.formatter.time(props.item.start));
-const time = computed(() => (props.item.allDay ? '' : calendar.formatter.timeRange(props.item.start, props.item.end)));
+const time = computed(() => (props.item.allDay ? '' : calendar.formatter.span(props.item.start, props.item.end)));
+const title = computed(() => calendar.titleOf(props.item));
+/** En un reloj de 12 horas, la hora ocupa el doble. */
+const isLongTime = computed(() => start.value.length > 5);
 /** Donde no cabe entero, al menos se lee al pasar el ratón. */
-const tooltip = computed(() => [time.value, props.item.event.title].filter(Boolean).join(' '));
+const tooltip = computed(() => [time.value, title.value].filter(Boolean).join(' '));
 const barStyle = computed(() => props.bar && { '--kc-bar-from': props.bar.from, '--kc-bar-size': props.bar.size });
 const conflict = computed(() => calendar.conflictLabel(props.item));
 /** En una columna estrecha, arriba taparía el nombre. */
@@ -63,6 +66,7 @@ function onKeydown(event: KeyboardEvent): void {
         :data-held="calendar.heldKey === item.key ? '' : undefined"
         :data-continues-before="isStart ? undefined : ''"
         :data-continues-after="isEnd ? undefined : ''"
+        :data-long-time="isLongTime ? '' : undefined"
         :data-label="bar ? (bar.from > 0 ? 'before' : 'after') : undefined"
         :title="tooltip"
         :style="[calendar.colorOf(item), barStyle]"
@@ -82,16 +86,18 @@ function onKeydown(event: KeyboardEvent): void {
         <component :is="calendar.eventSlot" v-if="calendar.eventSlot" :event="item.event" :time :look />
         <template v-else-if="look === 'dot'">
             <span class="kore-calendar-dot size-2 shrink-0 rounded-full" aria-hidden="true" />
-            <span class="kore-calendar-event-time shrink-0 tabular-nums text-kore-muted-fg">{{ start }}</span>{{ ' ' }}<span class="kore-calendar-event-title truncate font-medium">{{ item.event.title }}</span>
+            <span class="kore-calendar-event-time shrink-0 tabular-nums text-kore-muted-fg">{{ start }}</span>{{ ' ' }}<span dir="auto" class="kore-calendar-event-title truncate font-medium">{{ title }}</span>
         </template>
         <template v-else-if="look === 'timed'">
-            <span class="block font-medium" :class="short && 'truncate'">
-                <template v-if="short && isStart"><span class="kore-calendar-event-hour font-normal tabular-nums">{{ start }}</span>{{ ' ' }}</template>{{ item.event.title }}
+            <span class="block" :class="short ? 'truncate' : 'kore-calendar-event-pinned'">
+                <span class="font-medium" :class="!short && 'block'">
+                    <template v-if="short && isStart"><span class="kore-calendar-event-hour font-normal tabular-nums">{{ start }}</span>{{ ' ' }}</template>{{ title }}
+                </span>
+                <span v-if="!short" class="block tabular-nums opacity-80">{{ time }}</span>
             </span>
-            <span v-if="!short" class="block tabular-nums opacity-80">{{ time }}</span>
         </template>
-        <span v-else class="kore-calendar-event-label relative min-w-0 max-w-full truncate">
-            <template v-if="time && isStart"><span class="kore-calendar-event-time tabular-nums">{{ start }}</span>{{ ' ' }}</template><span class="kore-calendar-event-title font-medium">{{ item.event.title }}</span>
+        <span v-else dir="auto" class="kore-calendar-event-label relative min-w-0 max-w-full truncate">
+            <template v-if="time && isStart"><span class="kore-calendar-event-time tabular-nums">{{ start }}</span>{{ ' ' }}</template><span class="kore-calendar-event-title font-medium">{{ title }}</span>
         </span>
         <template v-if="conflict">
             <TriangleAlert class="pointer-events-none absolute end-0.5 size-3 text-kore-destructive-text" :class="isIconBelow ? 'bottom-0.5' : 'top-0.5'" aria-hidden="true" />

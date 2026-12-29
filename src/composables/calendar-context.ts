@@ -11,6 +11,8 @@ export interface CalendarContext {
     readonly settings: ResolvedSettings;
     readonly formatter: CalendarFormatter;
     text(key: keyof KoreCalendarMessages, values?: Record<string, string | number>): string;
+    /** Su título, o «(Sin título)». */
+    titleOf(item: Pick<CalendarItem, 'event'>): string;
     /** Lo que se pone en `style`. */
     colorOf(item: CalendarItem): Record<string, string> | undefined;
     resourceColor(resource: KoreCalendarResource): Record<string, string> | undefined;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Días, o días por recurso, con las horas de arriba abajo. */
-import { computed, useTemplateRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
 import { useCalendarContext } from '../composables/calendar-context';
 import { useInitialScroll } from '../composables/initial-scroll';
 import { useRovingCells } from '../composables/roving-cells';
@@ -21,6 +21,18 @@ const calendar = useCalendarContext();
 const { text, colorOf } = calendar;
 const root = useTemplateRef('root');
 const body = useTemplateRef('body');
+const head = useTemplateRef('head');
+/** Lo que tapa la cabecera: el nombre de un evento largo se queda justo debajo. */
+const headHeight = shallowRef(0);
+let observer: ResizeObserver | undefined;
+onMounted(() => {
+    const measure = (): void => void (headHeight.value = head.value?.offsetHeight ?? 0);
+    measure();
+    if (typeof ResizeObserver === 'undefined' || !head.value) return;
+    observer = new ResizeObserver(measure);
+    observer.observe(head.value);
+});
+onBeforeUnmount(() => observer?.disconnect());
 
 const columns = computed(() => props.layout.columns);
 const lanes = computed(() => columns.value.map(({ date, resource }): { day: Lane; time: Lane } => ({
@@ -43,8 +55,9 @@ const groups = computed(() => {
     }
     return list;
 });
-const labelOf = ({ date, resource }: TimeGridColumn): string =>
-    resource && calendar.settings.datesAboveResources ? resource.resource.title : calendar.formatter.format(date, 'dayHeader');
+const resourceTitle = ({ resource }: TimeGridColumn): string => resource?.resource.title ?? text('form_no_resource');
+const labelOf = (column: TimeGridColumn): string =>
+    hasResources.value && calendar.settings.datesAboveResources ? resourceTitle(column) : calendar.formatter.format(column.date, 'dayHeader');
 
 /** Cada cuántas ranuras cae una hora en punto, y cuántas hay antes de la primera. */
 const hourLines = computed(() => {
@@ -84,13 +97,13 @@ useInitialScroll(root, (el) => {
         :aria-label="title"
         class="kore-calendar-time-grid kore-calendar-scroll w-full contain-inline-size max-h-(--kore-calendar-max-height) overflow-auto rounded-kore-lg border border-kore-border bg-kore-surface text-kore-fg shadow-kore-xs"
         :class="isSingleDay && 'kore-calendar-single-day'"
-        :style="{ '--kc-min': `calc(4rem + ${columns.length} * var(--kore-calendar-column-min))`, ...hourLines }"
+        :style="{ '--kc-min': `calc(4rem + ${columns.length} * var(--kore-calendar-column-min))`, '--kc-head': `${headHeight}px`, ...hourLines }"
         @keydown="onKeydown"
         @focusin="onFocusin"
     >
         <!-- Cabecera y cuerpo, en la misma caja: si cada una midiera lo suyo, un nombre largo las descuadraría. -->
         <div class="min-w-(--kc-min)">
-            <div data-kore-head class="sticky top-0 z-30 bg-kore-surface">
+            <div ref="head" data-kore-head class="sticky top-0 z-30 bg-kore-surface">
                 <div role="rowgroup" class="border-b border-kore-border">
                     <div v-if="hasResources" role="row" class="grid" :style="template">
                         <div role="columnheader" aria-hidden="true" class="sticky start-0 z-[26] bg-kore-surface" />
@@ -102,7 +115,7 @@ useInitialScroll(root, (el) => {
                             :class="group.span === 1 && 'justify-center'"
                             :style="{ gridColumn: `span ${group.span}` }"
                         >
-                            <span class="kore-calendar-sticky-label truncate">{{ calendar.settings.datesAboveResources ? calendar.formatter.format(group.column.date, 'dayHeader') : group.column.resource?.resource.title }}</span>
+                            <span class="kore-calendar-sticky-label truncate">{{ calendar.settings.datesAboveResources ? calendar.formatter.format(group.column.date, 'dayHeader') : resourceTitle(group.column) }}</span>
                         </div>
                     </div>
                     <div role="row" class="grid" :style="template">
@@ -119,7 +132,7 @@ useInitialScroll(root, (el) => {
                             class="kore-calendar-hit truncate border-s border-kore-border px-2 py-1.5 text-center text-xs kore-calendar-focus"
                             :class="column.isToday ? 'font-semibold text-kore-primary-text' : 'text-kore-muted-fg'"
                         >
-                            <span class="sr-only">{{ calendar.formatter.format(column.date, 'dayLong') }}{{ column.resource ? `, ${column.resource.resource.title}` : '' }}</span>
+                            <span class="sr-only">{{ calendar.formatter.format(column.date, 'dayLong') }}{{ hasResources ? `, ${resourceTitle(column)}` : '' }}</span>
                             <span aria-hidden="true">{{ labelOf(column) }}</span>
                         </div>
                     </div>
@@ -160,11 +173,11 @@ useInitialScroll(root, (el) => {
                         <div aria-hidden="true" class="kore-calendar-slots" />
                         <div v-for="closed in column.closed" :key="closed.top" aria-hidden="true" class="kore-calendar-non-business kore-calendar-non-business-v" :style="{ '--kc-top': closed.top, '--kc-height': closed.height }" />
                         <div
-                            v-for="band in backgroundsIn(backgrounds, { start: column.date + slotMin, end: column.date + slotMax }, column.resource?.id)"
+                            v-for="band in backgroundsIn(backgrounds, { start: column.date + slotMin, end: column.date + slotMax }, column.resource?.id ?? (hasResources ? '' : undefined))"
                             :key="band.key"
                             class="kore-calendar-background inset-x-0 overflow-hidden px-1.5 py-0.5 text-xs text-kore-muted-fg"
                             :style="[{ top: `${band.from}%`, height: `${band.size}%` }, colorOf(band.item)]"
-                        >{{ band.item.event.title }}</div>
+                        >{{ calendar.titleOf(band.item) }}</div>
                         <ul class="absolute inset-0 isolate mx-0.5">
                             <li
                                 v-for="event in column.events"

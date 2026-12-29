@@ -18,6 +18,8 @@ import { computed, getCurrentInstance, nextTick, onBeforeUpdate, onMounted, prov
 import { colorStyle, isKnownColor } from '../color';
 import { CALENDAR_CONTEXT, type CalendarContext, type KoreCalendarEventSlot } from '../composables/calendar-context';
 import { useNow } from '../composables/now';
+import { usePointerMode } from '../composables/pointer-mode';
+import { useReadableStack } from '../composables/readable-stack';
 import { useCalendarSettings, type KoreCalendarSettings } from '../config';
 import { readEvents, type CalendarItem, type KoreCalendarEvent } from '../data/events';
 import { eventOrder } from '../data/order';
@@ -35,6 +37,7 @@ import { layoutTimeline } from '../layout/timeline';
 import { replaceText } from '../text';
 import { parseHours, parseTime, type KoreBusinessHours } from '../time/hours';
 import { DAY, formatDate, MINUTE, parseMarker, secondsOfDay, startOfDay, type Marker } from '../time/marker';
+import { isSkipped } from '../time/zone';
 import { KORE_CALENDAR_VIEWS, viewRange, type KoreCalendarView } from '../time/view';
 import CalendarForm from './CalendarForm.vue';
 import CalendarList from './CalendarList.vue';
@@ -78,6 +81,7 @@ const props = withDefaults(
         showNonCurrentDates: undefined,
         slotEventOverlap: undefined,
         datesAboveResources: undefined,
+        showUnassigned: undefined,
         eventOrderStrict: undefined,
         nowIndicator: undefined,
         highlightConflicts: undefined,
@@ -156,6 +160,8 @@ const hours = computed(() => parseHours(props.businessHours));
 
 const text: CalendarContext['text'] = (key, values = {}) => replaceText(resolved.value.messages[key], values);
 
+const titleOf: CalendarContext['titleOf'] = ({ event }) => (event.title?.trim() ? event.title : text('untitled'));
+
 const rules = computed(() => resolveRules(props.rules, {
     slotMinutes: settings.value.slotMinutes,
     slotMin: parseTime(settings.value.slotMinTime),
@@ -179,14 +185,14 @@ const id = useId();
 const { items, commit, submit, remove, isSaving, reasonOf, refuse, describe, write } = useCalendarChanges({
     base: read,
     board,
-    context: reactive({ text, formatter }),
+    context: reactive({ text, formatter, titleOf }),
     resourceId: (own) => byResourceId.value.get(own)?.resource.id ?? own,
     action: () => props.action as ((change: KoreCalendarChange) => unknown) | undefined,
     isUndoable: () => props.undoable,
-    askScope: ({ event }, type) => new Promise((resolve) => {
+    askScope: (item, type) => new Promise((resolve) => {
         asking.value = {
             title: text(`scope_${type}`),
-            question: text('scope_question', { title: event.title }),
+            question: text('scope_question', { title: titleOf(item) }),
             choose(scope) {
                 asking.value = null;
                 resolve(scope);
@@ -226,9 +232,11 @@ const slotSpan = computed(() => {
     return { min, max };
 });
 
+const readableStack = useReadableStack(root, () => range.value.days.length * (view.value.startsWith('resource-') ? Math.max(1, nodes.value.length) : 1));
+
 const layout = computed(() => {
     const own = settings.value;
-    const common = { compare: compare.value, strict: own.eventOrderStrict, hours: hours.value, nextDayThreshold: parseTime(own.nextDayThreshold) };
+    const common = { compare: compare.value, strict: own.eventOrderStrict, hours: hours.value, nextDayThreshold: parseTime(own.nextDayThreshold), unassigned: own.showUnassigned };
     const name = view.value;
     if (name === 'list') return layoutList(range.value, items.value, now.value, common);
     if (name === 'month') {
@@ -253,7 +261,7 @@ const layout = computed(() => {
         slotSeconds: own.slotMinutes * MINUTE,
         minSeconds: own.eventMinMinutes * MINUTE,
         shortSeconds: own.eventShortMinutes * MINUTE,
-        maxStack: own.maxStack,
+        maxStack: own.maxStack === 'auto' ? readableStack.value : own.maxStack,
         overlap: own.slotEventOverlap,
         allDayMaxRows: own.allDayMaxRows,
     });
@@ -269,7 +277,10 @@ const CONFLICT_TITLES = 3;
 function conflictLabel(item: CalendarItem): string | null {
     if (!settings.value.highlightConflicts) return null;
     const { conflictsWith = [], conflictCount } = item.event;
-    const titles = [...new Set(conflictsWith.flatMap((key) => byKey.value.get(key)?.event.title ?? []))];
+    const titles = [...new Set(conflictsWith.flatMap((key) => {
+        const other = byKey.value.get(key);
+        return other ? titleOf(other) : [];
+    }))];
     if (!titles.length) return null;
     const named = titles.slice(0, CONFLICT_TITLES).map((name) => text('event_quoted', { title: name })).join(', ');
     const more = (conflictCount ? conflictCount - conflictsWith.length : 0) + Math.max(0, titles.length - CONFLICT_TITLES);
@@ -284,7 +295,13 @@ const gestures = useCalendarGestures({
     hiddenDays: () => settings.value.hiddenDays,
     timedSeconds: () => rules.value.timedSeconds,
     rows: () => timeline.value?.resourceIds ?? [],
-    columns: () => (layout.value.kind === 'time-grid' ? layout.value.columns.map(({ date: day, resource }) => ({ date: day, resource: resource?.id ?? null })) : []),
+    columns: () => {
+        if (layout.value.kind !== 'time-grid') return [];
+        const all = layout.value.columns.map(({ date: day, resource }) => ({ date: day, resource: resource?.id ?? null }));
+        // La de «sin recurso» no es un sitio al que llevar nada.
+        const own = all.filter(({ resource }) => resource !== null);
+        return own.length ? own : all;
+    },
     commit,
     select(whole: Preview, short?: Preview) {
         const check = ({ resource, ...to }: Preview) => checkPlacement({ ...to, resourceIds: resource === null ? [] : [resource] }, null, board.value);
@@ -300,7 +317,7 @@ const gestures = useCalendarGestures({
         const where = to.resource === null ? '' : `, ${byResourceId.value.get(to.resource)?.resource.title ?? to.resource}`;
         const what = describe(state === 'resizing' ? 'resize' : 'move', item, placement) + where;
         const more = state === 'grabbed' ? text('kbd_grabbed') : decision && 'rejected' in decision ? reasonOf(decision.rejected) : '';
-        announce(state === 'grabbed' ? `${item.event.title}. ${more}` : `${what}. ${more}`.trim());
+        announce(state === 'grabbed' ? `${titleOf(item)}. ${more}` : `${what}. ${more}`.trim());
     },
     sayCancelled: () => announce(text('kbd_cancelled')),
 });
@@ -315,6 +332,7 @@ function openForm(item: CalendarItem | null, opened: FormStart): void {
     editing.value = { key: ++formCount, item, opened, opener: document.activeElement };
 }
 const isEditable = (item: CalendarItem): boolean => Boolean(props.form) && canEdit(item, rules.value);
+const isSkippedHere = (at: Marker): boolean => isSkipped(at, props.timezone);
 const formCan = computed(() => {
     const item = editing.value?.item;
     const isMovable = !item || canMove(item, rules.value);
@@ -354,10 +372,13 @@ function edit(which: string | number): void {
     if (item && isEditable(item)) openForm(item, startOf(item));
 }
 
+usePointerMode(root);
+
 provide(CALENDAR_CONTEXT, reactive({
     settings,
     formatter,
     text,
+    titleOf,
     colorOf: (item: CalendarItem) => styleOf(item.event.color ?? item.resourceIds.map((id) => resourceColors.value.get(id)).find(Boolean)),
     resourceColor: ({ color }: KoreCalendarResource) => styleOf(color),
     conflictLabel,
@@ -448,6 +469,7 @@ defineExpose({ previous, next, today, create, edit });
             :opened="editing.opened"
             :resources="nodes"
             :can="formCan"
+            :is-skipped="isSkippedHere"
             :with-repeat="typeof form === 'object' && Boolean(form.repeat)"
             :submit="(draft, extra) => submit(editing!.item, draft, extra)"
             :remove="() => remove(editing!.item!)"

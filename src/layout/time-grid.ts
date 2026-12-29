@@ -1,9 +1,9 @@
 import { placeable, type CalendarItem } from '../data/events';
 import type { EventCompare } from '../data/order';
-import { byResource, type ResourceNode } from '../data/resources';
+import { byResource, withoutResource, type ResourceNode } from '../data/resources';
 import { gapsOf, openIntervals, type HoursBlock } from '../time/hours';
 import { DAY, MINUTE, startOfDay, type Marker } from '../time/marker';
-import { intersect, type DateRange } from '../time/range';
+import { intersect, intersects, type DateRange } from '../time/range';
 import type { ViewRange } from '../time/view';
 import { sliceDays, toSources, type DaySegment } from './days';
 import { placeDayRow } from './day-row';
@@ -75,6 +75,8 @@ export interface TimeGridOptions {
     maxStack?: number | null;
     overlap?: boolean;
     allDayMaxRows?: number | null;
+    /** Una columna más para los que no son de ningún recurso, si los hay. */
+    unassigned?: boolean;
 }
 
 export function layoutTimeGrid(range: ViewRange, items: readonly CalendarItem[], now: Marker, options: TimeGridOptions): TimeGridLayout {
@@ -82,20 +84,23 @@ export function layoutTimeGrid(range: ViewRange, items: readonly CalendarItem[],
     const axis = Math.max(1, slotMax - slotMin);
     const percent = (seconds: number) => (seconds / axis) * 100;
     const shown = placeable(items);
-    const columns = columnsOf(range.days, options.resources ?? null, options.datesAboveResources ?? false);
+    const resources = options.resources ?? [];
+    const loose = resources.length && options.unassigned ? withoutResource(shown, resources).filter((item) => range.days.some((day) => intersects(item, { start: day + slotMin, end: day + slotMax }))) : [];
+    const columns = columnsOf(range.days, loose.length ? [...resources, null] : resources, options.datesAboveResources ?? false);
 
     const slots: TimeGridLayout['slots'] = [];
     for (let time = slotMin; time < slotMax; time += slotSeconds >= MINUTE ? slotSeconds : 1800) slots.push({ time, top: percent(time - slotMin) });
 
     const timed = shown.filter(({ allDay }) => !allDay);
     const own = byResource(timed);
+    const free = resources.length ? loose.filter(({ allDay }) => !allDay) : timed;
     const today = startOfDay(now);
     // Pasadas las 24:00, la madrugada de hoy sale todavía en la columna de ayer.
     const nowDate = columns.find(({ date }) => now >= date + slotMin && now < date + slotMax)?.date;
     return {
         kind: 'time-grid',
         slots,
-        allDay: layoutAllDay(columns, shown.filter(({ allDay }) => allDay), range.active, options),
+        allDay: layoutAllDay(columns, shown.filter(({ allDay }) => allDay), resources.length ? loose.filter(({ allDay }) => allDay) : null, range.active, options),
         columns: columns.map(({ date, resource }): TimeGridColumn => {
             const span = { start: date + slotMin, end: date + slotMax };
             const hours = resource?.hours ?? options.hours ?? [];
@@ -107,7 +112,7 @@ export function layoutTimeGrid(range: ViewRange, items: readonly CalendarItem[],
                 isPast: date < today,
                 now: date === nowDate ? percent(now - span.start) : null,
                 closed: gapsOf(span, openIntervals(hours, span)).map(({ start, end }) => ({ top: percent(start - span.start), height: percent(end - start) })),
-                ...layoutColumn(resource ? own.get(resource.id) ?? [] : timed, span, percent, options),
+                ...layoutColumn(resource ? own.get(resource.id) ?? [] : free, span, percent, options),
             };
         }),
     };
@@ -118,8 +123,9 @@ interface Column {
     resource: ResourceNode | null;
 }
 
-function columnsOf(days: readonly Marker[], resources: readonly ResourceNode[] | null, datesAbove: boolean): Column[] {
-    if (!resources?.length) return days.map((date) => ({ date, resource: null }));
+/** `null` entre los recursos: la de los que no tienen ninguno. */
+function columnsOf(days: readonly Marker[], resources: readonly (ResourceNode | null)[], datesAbove: boolean): Column[] {
+    if (!resources.length) return days.map((date) => ({ date, resource: null }));
     return datesAbove
         ? days.flatMap((date) => resources.map((resource) => ({ date, resource })))
         : resources.flatMap((resource) => days.map((date) => ({ date, resource })));
@@ -163,7 +169,7 @@ function layoutColumn(items: readonly CalendarItem[], span: DateRange, percent: 
     };
 }
 
-function layoutAllDay(columns: readonly Column[], items: readonly CalendarItem[], active: DateRange, options: TimeGridOptions): TimeGridLayout['allDay'] {
+function layoutAllDay(columns: readonly Column[], items: readonly CalendarItem[], loose: readonly CalendarItem[] | null, active: DateRange, options: TimeGridOptions): TimeGridLayout['allDay'] {
     const groups = new Map<string | null, number[]>();
     columns.forEach(({ resource }, index) => {
         const id = resource?.id ?? null;
@@ -173,7 +179,7 @@ function layoutAllDay(columns: readonly Column[], items: readonly CalendarItem[]
     const segments: DaySegment[] = [];
     for (const [id, indexes] of groups) {
         const days = indexes.map((index) => columns[index]!.date);
-        for (const item of id === null ? items : own.get(id) ?? []) {
+        for (const item of id === null ? loose ?? items : own.get(id) ?? []) {
             const segment = sliceDays(item, days, active, options.nextDayThreshold);
             if (!segment) continue;
             const covered = indexes.slice(segment.start, segment.end);

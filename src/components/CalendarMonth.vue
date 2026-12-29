@@ -69,7 +69,7 @@ const { active, onKeydown, onFocusin } = useRovingCells(root, () => ({
                     <div v-if="cell.isClosed" aria-hidden="true" class="kore-calendar-non-business kore-calendar-non-business-day" />
                     <template v-if="!cell.isDisabled">
                         <div v-for="{ key, item } in tintsOf(cell.date)" :key class="kore-calendar-background inset-0" :style="colorOf(item)">
-                            <span class="sr-only">{{ item.event.title }}</span>
+                            <span class="sr-only">{{ calendar.titleOf(item) }}</span>
                         </div>
                     </template>
                     <div

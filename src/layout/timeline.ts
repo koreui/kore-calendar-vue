@@ -1,9 +1,9 @@
 import { placeable, wholeDays, type CalendarItem } from '../data/events';
 import type { EventCompare } from '../data/order';
-import { byResource, type ResourceNode } from '../data/resources';
+import { byResource, withoutResource, type ResourceNode } from '../data/resources';
 import { gapsOf, openIntervals, opensOn, type HoursBlock } from '../time/hours';
 import { DAY, MINUTE, secondsOfDay, type Marker } from '../time/marker';
-import { eachDay, intersect, type DateRange } from '../time/range';
+import { eachDay, intersect, intersects, type DateRange } from '../time/range';
 import type { ViewRange } from '../time/view';
 import { buildLevels } from './placement';
 
@@ -50,6 +50,8 @@ export interface TimelineOptions {
     /** Que quepa el nombre de todos: por días, cada uno ocupa sus días enteros; por horas, los cortos lo llevan al lado. */
     readable?: boolean;
     nextDayThreshold?: number;
+    /** Una fila más para los que no son de ningún recurso, si los hay. */
+    unassigned?: boolean;
 }
 
 export function layoutTimeline(range: ViewRange, items: readonly CalendarItem[], now: Marker, options: TimelineOptions): TimelineLayout {
@@ -60,6 +62,7 @@ export function layoutTimeline(range: ViewRange, items: readonly CalendarItem[],
     const percent = (seconds: number) => (seconds / total) * 100;
     const shown = placeable(items).sort(options.compare);
     const own = byResource(shown);
+    const loose = resources?.length && options.unassigned ? withoutResource(shown, resources).filter((item) => intersects(item, axis)) : [];
 
     const slots: TimelineLayout['slots'] = [];
     for (let at = axis.start; at < axis.end; at += slotSeconds) {
@@ -75,7 +78,7 @@ export function layoutTimeline(range: ViewRange, items: readonly CalendarItem[],
         let placed = tracks.get(key);
         if (!placed) {
             tracks.set(key, placed = {
-                ...placeTrack(resource ? own.get(resource.id) ?? [] : shown, axis, percent, slotSeconds, options),
+                ...placeTrack(resource ? own.get(resource.id) ?? [] : resources?.length ? loose : shown, axis, percent, slotSeconds, options),
                 closed: resource?.hours ? closedOf(resource.hours) : calendarClosed,
             });
         }
@@ -85,7 +88,7 @@ export function layoutTimeline(range: ViewRange, items: readonly CalendarItem[],
         kind: 'timeline',
         slots,
         slotSeconds,
-        rows: rowsOf(resources ?? []),
+        rows: [...rowsOf(resources ?? []), ...(loose.length ? [{ type: 'resource' as const, key: 'none', resource: null }] : [])],
         track,
         now: now >= axis.start && now < axis.end ? percent(now - axis.start) : null,
     };
@@ -112,7 +115,7 @@ function placeTrack(items: readonly CalendarItem[], axis: DateRange, percent: (s
         const part = intersect(own, axis);
         if (!part) return [];
         const bar = { start: part.start, end: Math.min(axis.end, Math.max(part.end, part.start + minimum)) };
-        const box = isReadable && !isByDay && bar.end - bar.start <= slotSeconds / 2 ? withLabel(bar, axis, slotSeconds) : bar;
+        const box = isReadable && !isByDay && bar.end - bar.start <= slotSeconds * 0.75 ? withLabel(bar, axis, slotSeconds) : bar;
         return [{
             key: item.key,
             order,

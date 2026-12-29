@@ -47,8 +47,10 @@ export interface KoreCalendarSettings {
     allDayMaxRows?: number | null;
     /** Los eventos a la vez se montan un poco unos sobre otros. */
     slotEventOverlap?: boolean;
-    /** Eventos uno al lado de otro, como mucho. */
-    maxStack?: number | null;
+    /** Eventos uno al lado de otro, como mucho; el resto, en «+N más». `auto`: los que se puedan leer. `null`: todos. */
+    maxStack?: number | 'auto' | null;
+    /** Por recurso: los que no tienen ninguno, o uno que no existe, en «Sin recurso». */
+    showUnassigned?: boolean;
     /** Por recurso: la fecha arriba y los recursos debajo. */
     datesAboveResources?: boolean;
     /** La ranura de los cronogramas. Un número vale para todos. */
@@ -86,7 +88,8 @@ const DEFAULTS: Omit<ResolvedSettings, 'locale' | 'firstDay'> = {
     defaultAllDayDays: 1,
     allDayMaxRows: 5,
     slotEventOverlap: true,
-    maxStack: null,
+    maxStack: 'auto',
+    showUnassigned: true,
     datesAboveResources: false,
     timelineSlotMinutes: { 'timeline-day': 60, 'timeline-week': 1440, 'timeline-month': 1440 },
     virtualizeAfter: 100,

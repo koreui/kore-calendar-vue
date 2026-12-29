@@ -74,6 +74,12 @@ export function readResources<Meta>(
     return nodes;
 }
 
+/** Los que no son de ninguno de estos recursos. */
+export function withoutResource<T extends { resourceIds: readonly string[] }>(items: readonly T[], resources: readonly ResourceNode[]): T[] {
+    const known = new Set(resources.map(({ id }) => id));
+    return items.filter(({ resourceIds }) => !resourceIds.some((id) => known.has(id)));
+}
+
 /** Los eventos de cada recurso. */
 export function byResource<T extends { resourceIds: readonly string[] }>(items: readonly T[]): Map<string, T[]> {
     const index = new Map<string, T[]>();

@@ -21,6 +21,8 @@ const props = defineProps<{ layout: TimelineLayout; title: string; axis: DateRan
 defineSlots<{ resource?(props: { resource: KoreCalendarResource; depth: number }): unknown }>();
 
 const calendar = useCalendarContext();
+/** Sin recursos, la única fila es la del calendario entero. */
+const nameOf = (row: TimelineRow & { type: 'resource' }): string => row.resource?.resource.title ?? (row.key === 'none' ? calendar.text('form_no_resource') : props.title);
 const { text, colorOf } = calendar;
 const root = useTemplateRef('root');
 const lane = useTemplateRef('lane');
@@ -94,7 +96,7 @@ useInitialScroll(root, (el) => {
 
 /** Por días, la hora de comer sería una raya en cada uno: solo tiñen los días que cubren enteros. */
 const bandsOf = (row: TimelineRow & { type: 'resource' }) =>
-    backgroundsIn(props.backgrounds, props.axis, row.resource?.id).filter(({ item }) => !isByDay.value || item.end - item.start >= DAY);
+    backgroundsIn(props.backgrounds, props.axis, row.resource?.id ?? (row.key === 'none' ? '' : undefined)).filter(({ item }) => !isByDay.value || item.end - item.start >= DAY);
 </script>
 
 <template>
@@ -160,7 +162,7 @@ const bandsOf = (row: TimelineRow & { type: 'resource' }) =>
                             <slot v-if="row.resource && $slots.resource" name="resource" :resource="row.resource.resource" :depth="row.resource.depth" />
                             <template v-else>
                                 <span v-if="row.resource && calendar.resourceColor(row.resource.resource)" class="kore-calendar-dot me-2 size-2 shrink-0 rounded-full" :style="calendar.resourceColor(row.resource!.resource)" aria-hidden="true" />
-                                <span class="min-w-0 truncate" :title="row.resource?.resource.title ?? title">{{ row.resource?.resource.title ?? title }}</span>
+                                <span class="min-w-0 truncate" :class="row.key === 'none' && 'text-kore-muted-fg'" :title="nameOf(row)">{{ nameOf(row) }}</span>
                             </template>
                         </div>
                         <div role="cell" v-bind="calendar.isInteractive ? laneAttrs(laneOf(row)) : {}" class="kore-calendar-timeline-lane relative">
@@ -170,7 +172,7 @@ const bandsOf = (row: TimelineRow & { type: 'resource' }) =>
                                 :key="band.key"
                                 class="kore-calendar-background kore-calendar-background-h inset-y-0 text-xs text-kore-muted-fg"
                                 :style="[{ insetInlineStart: `${band.from}%`, width: `${band.size}%` }, colorOf(band.item)]"
-                            ><span class="block truncate px-1.5">{{ band.item.event.title }}</span></div>
+                            ><span class="block truncate px-1.5">{{ calendar.titleOf(band.item) }}</span></div>
                             <!-- Por días los eventos no van a su hora: la línea va detrás, para no tachar los nombres. -->
                             <div v-if="calendar.settings.nowIndicator && layout.now !== null" class="kore-calendar-now-vertical" :style="{ '--kc-left': layout.now, zIndex: isByDay ? 0 : undefined }" aria-hidden="true" />
                             <ul class="absolute inset-0">

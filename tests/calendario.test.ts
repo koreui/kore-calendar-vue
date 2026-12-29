@@ -166,7 +166,7 @@ describe('con horas', () => {
     });
 
     it('por recurso, dos niveles de cabecera en cualquier orden', async () => {
-        montar({ view: 'resource-week', resources: recursos, hiddenDays: [0, 1, 2, 5, 6] });
+        montar({ view: 'resource-week', resources: recursos, showUnassigned: false, hiddenDays: [0, 1, 2, 5, 6] });
         const cabeceras = () => wrapper!.findAll('[role=columnheader]:not([aria-hidden])').map((c) => c.find('[aria-hidden], .truncate').text());
         expect(cabeceras()).toEqual(['Sala A', 'Sala B', 'mié 14', 'jue 15', 'mié 14', 'jue 15']);
         await wrapper!.setProps({ datesAboveResources: true } as never);
@@ -201,7 +201,7 @@ describe('cronograma', () => {
     const grupos = [...recursos.map((r) => ({ ...r, group: 'Planta 1' })), { id: 'c', title: 'Sala C', group: 'Planta 2' }];
 
     it('agrupa los recursos y los grupos se pliegan', async () => {
-        montar({ view: 'timeline-day', resources: grupos });
+        montar({ view: 'timeline-day', resources: grupos, showUnassigned: false });
         const filas = () => wrapper!.findAll('[role=rowheader]').map((f) => f.text());
         expect(filas()).toEqual(['Planta 12', 'Sala A', 'Sala B', 'Planta 21', 'Sala C']);
         const planta = boton('Mostrar u ocultar Planta 1');
@@ -213,7 +213,7 @@ describe('cronograma', () => {
 
     it('con cientos de recursos no los pinta todos, y dice cuántos hay', () => {
         const muchos = Array.from({ length: 500 }, (_, i) => ({ id: i, title: `Sala ${i}` }));
-        montar({ view: 'timeline-day', resources: muchos });
+        montar({ view: 'timeline-day', resources: muchos, showUnassigned: false });
         expect(wrapper!.findAll('.kore-calendar-timeline-row').length).toBeLessThan(60);
         expect(wrapper!.find('[role=table]').attributes('aria-rowcount')).toBe('501');
         expect(wrapper!.findAll('.kore-calendar-timeline-row')[3]!.attributes('aria-rowindex')).toBe('5');

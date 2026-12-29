@@ -50,7 +50,7 @@ function timeOf({ item, part }: ListEntry): string {
                             @click="!safeUrl(entry.item.event.url) && calendar.isClickable(entry.item) && calendar.click(entry.item, $event)"
                         >
                             <component :is="calendar.eventSlot" v-if="calendar.eventSlot" :event="entry.item.event" :time="timeOf(entry)" look="list" />
-                            <template v-else>{{ entry.item.event.title }}</template>
+                            <template v-else>{{ calendar.titleOf(entry.item) }}</template>
                         </component>
                         <template v-if="calendar.conflictLabel(entry.item)">
                             <TriangleAlert class="size-3.5 shrink-0 text-kore-destructive-text" aria-hidden="true" />

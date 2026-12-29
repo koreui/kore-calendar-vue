@@ -11,13 +11,15 @@ import type { FormFailure, KoreCalendarDraft, KoreCalendarRepeat } from '../inte
 import { dropMidnight, fieldsOf, giveTimes, readSpan, shiftStart, type FormStart } from '../interaction/form';
 import { TITLE_MAX, type Draft } from '../interaction/rules';
 import type { KoreCalendarMessages } from '../locale/es';
-import { formatDate, startOfDay, weekdayOf } from '../time/marker';
+import { formatDate, startOfDay, weekdayOf, type Marker } from '../time/marker';
 
 const props = defineProps<{
     /** `null`: es nuevo. */
     item: CalendarItem | null;
     opened: FormStart;
     resources: readonly ResourceNode[];
+    /** Esa hora se la salta el cambio de hora de ese día. */
+    isSkipped: (at: Marker) => boolean;
     can: { move: boolean; resize: boolean; resource: boolean };
     withRepeat: boolean;
     submit: (draft: Draft, extra: Pick<KoreCalendarDraft, 'repeat' | 'meta'>) => Promise<FormFailure | 'saved' | null>;
@@ -28,7 +30,7 @@ const props = defineProps<{
 const emit = defineEmits<{ closed: [] }>();
 const slots = defineSlots<{ default?(props: { meta: Record<string, any> }): unknown }>();
 
-const { text, settings } = useCalendarContext();
+const { text, settings, titleOf } = useCalendarContext();
 const id = useId();
 const form = useTemplateRef<HTMLFormElement>('form');
 const isOpen = ref(true);
@@ -90,6 +92,8 @@ function check(): Draft | null {
     if (!fields.startDate) found.start = text('form_required');
     else if (!fields.allDay && !fields.startTime) found.start_time = text('form_required');
     if (fields.endDate && !fields.allDay && !fields.endTime) found.end_time = text('form_required');
+    if (!fields.allDay && start !== null && start !== props.item?.start && props.isSkipped(start)) found.start_time = text('form_skipped');
+    if (!fields.allDay && end !== null && end !== props.item?.end && props.isSkipped(end)) found.end_time = text('form_skipped');
     if (start !== null && end !== null && (fields.allDay ? end <= start : end < start)) {
         found[fields.allDay || fields.endDate !== fields.startDate ? 'end' : 'end_time'] = text('form_end_before_start');
     }
@@ -236,7 +240,7 @@ function remove(): void {
         </template>
     </KoreModal>
 
-    <KoreModal v-if="item" v-model:open="isConfirming" role="alertdialog" size="sm" :title="text('form_delete_confirm', { title: item.event.title })" :description="text('form_delete_description')">
+    <KoreModal v-if="item" v-model:open="isConfirming" role="alertdialog" size="sm" :title="text('form_delete_confirm', { title: titleOf(item) })" :description="text('form_delete_description')">
         <template #footer="{ close }">
             <KoreButton variant="outline" color="secondary" autofocus :label="text('form_cancel')" @click="close" />
             <KoreButton color="destructive" :label="text('form_delete')" @click="remove" />

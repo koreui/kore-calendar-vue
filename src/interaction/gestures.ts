@@ -16,6 +16,8 @@ import { canMove, canResize, checkPlacement, decide, stepFrom, type Board, type 
 const HOLD = 450;
 /** Lo que hay que moverse para que sea un arrastre, y no un clic. */
 const SLOP = 4;
+/** Cuánto se puede salir del calendario sin que cuente como fuera. */
+const EDGE = 24;
 
 export interface GestureSettings {
     root: Readonly<Ref<HTMLElement | null>>;
@@ -55,6 +57,8 @@ interface Drag {
     isTouch: boolean;
     hold: ReturnType<typeof setTimeout> | undefined;
     isActive: boolean;
+    /** Fuera del calendario: si se suelta ahí, no se mueve. */
+    isOut: boolean;
     frame: number;
 }
 
@@ -112,8 +116,19 @@ export function useCalendarGestures(settings: GestureSettings) {
         return { action: 'move', key: item.key, start, allDay, resourceId: resource, fromResourceId: resource === null ? null : from.lane.resource };
     }
 
+    function isOutside(x: number, y: number): boolean {
+        const box = settings.root.value?.querySelector('.kore-calendar-scroll, .kore-calendar-month')?.getBoundingClientRect();
+        // Con un margen: cerca del borde se está desplazando la rejilla.
+        return Boolean(box?.width) && (x < box!.left - EDGE || x > box!.right + EDGE || y < box!.top - EDGE || y > box!.bottom + EDGE);
+    }
+
     function update(): void {
         if (!drag?.isActive) return;
+        drag.isOut = drag.type === 'move' && isOutside(drag.x, drag.y);
+        if (drag.isOut) {
+            preview.value = rejection.value = null;
+            return;
+        }
         const hit = hitAt(drag.x, drag.y);
         if (hit && (drag.type !== 'select' || hit.lane.kind === drag.from.lane.kind)) drag.to = hit;
         if (drag.type === 'select') {
@@ -210,6 +225,7 @@ export function useCalendarGestures(settings: GestureSettings) {
             high: { x: event.clientX, y: event.clientY },
             hold: isTouch ? setTimeout(begin, HOLD) : undefined,
             isActive: false,
+            isOut: false,
             frame: 0,
         };
         window.addEventListener('pointermove', onMove);
@@ -297,6 +313,7 @@ export function useCalendarGestures(settings: GestureSettings) {
         const item = itemOf(done.key);
         clear();
         if (!isDrop) return;
+        if (done.isOut) return settings.sayCancelled();
         if (done.type === 'select') settings.select(selectBetween(done.from, done.to));
         else if (item) void settings.commit(item, requestOf(done, item));
     }

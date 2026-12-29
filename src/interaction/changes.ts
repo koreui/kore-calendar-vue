@@ -92,7 +92,7 @@ export interface ChangeSettings {
     /** Los eventos como los da el padre. */
     base: ComputedRef<CalendarItem[]>;
     board: ComputedRef<Board>;
-    context: Pick<CalendarContext, 'text' | 'formatter'>;
+    context: Pick<CalendarContext, 'text' | 'formatter' | 'titleOf'>;
     /** El id de un recurso como lo escribió quien lo dio. */
     resourceId: (id: string) => string | number;
     action: () => ((change: KoreCalendarChange) => unknown) | undefined;
@@ -144,7 +144,9 @@ export function useCalendarChanges(settings: ChangeSettings) {
         context.formatter.format(at, 'dayLong') + (allDay ? '' : `, ${context.formatter.time(at)}`);
 
     /** «Reunión» movido al lunes, 12 de octubre, 9:00. */
-    function describe(type: 'move' | 'resize', { event: { title }, start, resourceIds }: CalendarItem, to: Placement): string {
+    function describe(type: 'move' | 'resize', item: CalendarItem, to: Placement): string {
+        const { start, resourceIds } = item;
+        const title = context.titleOf(item);
         if (type === 'move') {
             // Al pasar de una sala a otra, la hora sola diría que no se ha movido.
             const others = to.resourceIds.filter((id) => !resourceIds.includes(id)).map((id) => board.value.resources.get(id)?.resource.title ?? id);
@@ -163,7 +165,7 @@ export function useCalendarChanges(settings: ChangeSettings) {
             end: write(to.end, to.allDay),
             allDay: to.allDay,
             resourceIds: to.resourceIds.map((id) => event.resourceIds?.find((own) => String(own) === id) ?? settings.resourceId(id)),
-            title: event.title,
+            title: event.title ?? '',
             color: event.color ?? null,
             request,
         };
@@ -276,6 +278,9 @@ export function useCalendarChanges(settings: ChangeSettings) {
         }
     }
 
+    /** A la vista de todos. El aviso ya lo lee un lector de pantalla. */
+    const say = (message: string): unknown => toast.success(message, { key: 'kore-calendar-saved' });
+
     function offerUndo(before: CalendarItem, message: string): void {
         // Un cambio en una serie puede haber tocado varias filas.
         if (!settings.isUndoable() || before.event.recurring) return;
@@ -287,7 +292,7 @@ export function useCalendarChanges(settings: ChangeSettings) {
             const rejected = checkPlacement(back, item, board.value, false);
             if (rejected) return refuse('undo_failed', rejected);
             const change = { ...changeOf('undo', item, back, { action: 'undo', id: String(item.event.id) }), event: item.event };
-            if (await save('undo', item, change, back)) settings.announce(text('undo_done'));
+            if (await save('undo', item, change, back)) say(text('undo_done'));
         }
         undoToast = toast.info(message, { key: 'kore-calendar-undo', action: { label: text('undo'), onClick: undo } });
     }
@@ -322,6 +327,8 @@ export function useCalendarChanges(settings: ChangeSettings) {
         if (!await saving) return false;
         // Si ya hay otro cambio en camino, este no será el último.
         if (settings.isUndoable() && !item.event.recurring && turn === count) offerUndo(item, message);
+        // Lo que ha cambiado puede no estar a la vista: las demás fechas de la serie.
+        else if (item.event.recurring) say(message);
         else settings.announce(message);
         return true;
     }
@@ -343,7 +350,7 @@ export function useCalendarChanges(settings: ChangeSettings) {
             settings.onError(error, change);
             return failure(error);
         }
-        toast.success(text(done, { title: change.title }), { key: 'kore-calendar-saved' });
+        toast.success(text(done, { title: context.titleOf({ event: { ...change.event, title: change.title } }) }), { key: 'kore-calendar-saved' });
         // Que se vea ya guardado antes de cerrar el formulario.
         await nextTick();
         return 'saved';

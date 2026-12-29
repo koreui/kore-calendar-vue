@@ -113,7 +113,9 @@ export const es = {
     "repeat_year": "Cada año",
     "form_until_before_start": "No puede acabar antes de empezar",
     "form_repeat_weekend": "Empieza en fin de semana: elige un día de lunes a viernes",
-    "form_unknown": "Se cortó antes de que respondiera el servidor. Comprueba si se ha guardado antes de repetirlo."
+    "form_unknown": "Se cortó antes de que respondiera el servidor. Comprueba si se ha guardado antes de repetirlo.",
+    "untitled": "(Sin título)",
+    "form_skipped": "Esa hora no existe ese día: el reloj se adelanta"
 };
 
 export type KoreCalendarMessages = Record<keyof typeof es, string>;

@@ -115,5 +115,7 @@ export const en: KoreCalendarMessages = {
     "repeat_year": "Every year",
     "form_until_before_start": "It cannot end before it starts",
     "form_repeat_weekend": "It starts on a weekend: choose a day from Monday to Friday",
-    "form_unknown": "The connection dropped before the server replied. Check whether it was saved before trying again."
+    "form_unknown": "The connection dropped before the server replied. Check whether it was saved before trying again.",
+    "untitled": "(Untitled)",
+    "form_skipped": "That time does not exist on that day: the clocks go forward"
 };

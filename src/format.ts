@@ -1,5 +1,5 @@
 /** Fechas y horas en el idioma de la vista. */
-import { addDays, type Marker } from './time/marker';
+import { addDays, DAY, type Marker } from './time/marker';
 import type { ViewRange } from './time/view';
 
 /** Cada formato son opciones de `Intl.DateTimeFormat`. */
@@ -36,6 +36,8 @@ export interface CalendarFormatter {
     format(at: Marker, name: keyof KoreCalendarFormats): string;
     time(at: Marker): string;
     timeRange(start: Marker, end: Marker): string;
+    /** Como `timeRange`, con los días si dura uno o más: `mar 15:00 – vie 11:00`. */
+    span(start: Marker, end: Marker): string;
     /** Con mayúscula: encabeza algo. */
     heading(at: Marker, name: keyof KoreCalendarFormats): string;
     title(range: ViewRange): string;
@@ -64,6 +66,12 @@ export function createFormatter(locale: string, formats: Partial<KoreCalendarFor
         format,
         time,
         timeRange: (start, end) => `${time(start)} – ${time(end)}`,
+        span(start, end) {
+            if (end - start < DAY) return `${time(start)} – ${time(end)}`;
+            // De una semana o más, el día de la semana se repetiría.
+            const day = end - start < 7 * DAY ? 'weekday' : 'dayHeader';
+            return `${format(start, day)} ${time(start)} – ${format(end, day)} ${time(end)}`;
+        },
         heading,
         title({ unit, current }) {
             if (unit === 'month') return heading(current.start, 'monthTitle');
