@@ -1,6 +1,6 @@
 # Changelog
 
-## Sin publicar
+## 0.1.0 (2026-12-29)
 
 - Las nueve vistas, los gestos con ratón, dedo y teclado, el formulario, las series y `useCalendarVisit()`.
 - Los eventos sin recurso tienen su fila o columna, y con el teclado se llevan de ella a una sala.

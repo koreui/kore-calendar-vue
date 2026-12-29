@@ -3,7 +3,9 @@
 Un calendario con nueve vistas: mes, semana, día, agenda, dos por recurso (salas, personas) y tres cronogramas. De fábrica es de solo lectura; con `rules` los eventos se arrastran, se estiran y se crean, y con `form` se editan en un formulario.
 
 ```bash
-npm install @kore-ui/vue @kore-ui/calendar-vue
+npm install \
+    https://github.com/koreui/kore-ui-vue/releases/download/v0.1.0/kore-ui-vue-0.1.0.tgz \
+    https://github.com/koreui/kore-calendar-vue/releases/download/v0.1.0/kore-ui-calendar-vue-0.1.0.tgz
 ```
 
 ```css
