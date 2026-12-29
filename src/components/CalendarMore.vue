@@ -36,7 +36,7 @@ const day = computed(() => calendar.formatter.format(props.date, 'dayLong'));
                     ><X class="size-4" aria-hidden="true" /></button>
                 </div>
                 <ul class="space-y-1">
-                    <li v-for="item in items" :key="item.key"><CalendarEvent fixed :item :look="item.allDay ? 'bar' : 'dot'" /></li>
+                    <li v-for="item in items" :key="item.key" class="[&>*]:min-h-(--kore-calendar-target-min) [&>*]:content-center pointer-coarse:[&>*]:min-h-(--kore-calendar-target-coarse)"><CalendarEvent fixed :item :look="item.allDay ? 'bar' : 'dot'" /></li>
                 </ul>
             </div>
         </template>

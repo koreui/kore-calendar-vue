@@ -10,4 +10,5 @@
 - Un título que no es texto ya no tumba la página. Soltar fuera cancela y la rejilla no sigue desplazándose.
 - En Firefox, cerrar «+N más» pulsando fuera ya no elige el día de debajo.
 - En un cronograma de varios días, el nombre de cada evento dice también el día.
+- Los eventos de la ventana «+N más» miden 24 px de alto como poco, y 44 con el dedo.
 - Requisitos: Vue 3.5.10 y Tailwind CSS 4.1.
