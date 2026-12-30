@@ -1,6 +1,6 @@
 # Changelog
 
-## Sin publicar
+## 0.1.1 (2026-12-29)
 
 - La librería se publica en un archivo por módulo, como `@kore-ui/vue`: se carga solo lo que se usa. No cambia cómo se importa.
 - Documentación nueva, en seis documentos: primeros pasos, `KoreCalendar`, configuración, tema, accesibilidad e iCalendar. Los ejemplos de Rust guardan también las series y deshacen, y se corrige el de las repeticiones.

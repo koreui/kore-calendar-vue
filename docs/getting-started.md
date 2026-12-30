@@ -6,8 +6,8 @@ Calendario con nueve vistas: mes, semana, día, agenda, dos por recurso (salas, 
 
 ```bash
 npm install \
-    https://github.com/koreui/kore-ui-vue/releases/download/v0.1.0/kore-ui-vue-0.1.0.tgz \
-    https://github.com/koreui/kore-calendar-vue/releases/download/v0.1.0/kore-ui-calendar-vue-0.1.0.tgz
+    https://github.com/koreui/kore-ui-vue/releases/download/v0.1.1/kore-ui-vue-0.1.1.tgz \
+    https://github.com/koreui/kore-calendar-vue/releases/download/v0.1.1/kore-ui-calendar-vue-0.1.1.tgz
 ```
 
 ```css

@@ -1,6 +1,6 @@
 {
     "name": "@kore-ui/calendar-vue",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "private": true,
     "description": "Calendario y recursos para Vue 3 e Inertia, con el aspecto de @kore-ui/vue",
     "keywords": ["vue", "inertia", "calendar", "scheduler", "timeline", "laravel"],

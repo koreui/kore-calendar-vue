@@ -7,8 +7,8 @@ Se ven las nueve vistas y los eventos se mueven, se estiran y se eligen huecos c
 ```bash
 # Aún no está en npm: se instala con el paquete compilado de cada versión.
 npm install \
-    https://github.com/koreui/kore-ui-vue/releases/download/v0.1.0/kore-ui-vue-0.1.0.tgz \
-    https://github.com/koreui/kore-calendar-vue/releases/download/v0.1.0/kore-ui-calendar-vue-0.1.0.tgz
+    https://github.com/koreui/kore-ui-vue/releases/download/v0.1.1/kore-ui-vue-0.1.1.tgz \
+    https://github.com/koreui/kore-calendar-vue/releases/download/v0.1.1/kore-ui-calendar-vue-0.1.1.tgz
 ```
 
 ```vue
